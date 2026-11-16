@@ -9,64 +9,92 @@ import (
 	"github.com/bluesky-social/indigo/util/ssrf"
 
 	"github.com/earthboundkid/versioninfo/v2"
-	"golang.org/x/time/rate"
 )
 
 const (
-	DefaultPLCURL                = "https://plc.directory"
-	DefaultHTTPTimeout           = time.Second * 10
-	DefaultPLCTimeout            = time.Second * 10
-	DefaultTryAuthoritativeDNS   = true
+	DefaultPLCURL = "https://plc.directory"
+
 	DefaultCacheCapacity         = 250_000
 	DefaultCacheHitTTL           = time.Hour * 24
 	DefaultCacheErrTTL           = time.Minute * 2
 	DefaultCacheInvalidHandleTTL = time.Minute * 5
+
+	DefaultHTTPTimeout = time.Second * 10
+	DefaultPLCTimeout  = time.Second * 10
 )
 
 var (
-	DefaultSkipHandleDNSSuffixes = []string{".bsky.social"}
 	DefaultUserAgent             = "indigo-identity/" + versioninfo.Short()
+	DefaultSkipHandleDNSSuffixes = []string{".bsky.social"}
 )
 
 type dirConfig struct {
-	plcURL      string
+	plcURL                 string
+	httpClient             *http.Client
+	plcClient              *http.Client
+	tryAuthoritativeDNS    bool
+	skipHandleDNSSuffixes  []string
+	skipHandleVerification bool
+	userAgent              string
+
+	cacheCapacity         int
+	cacheHitTTL           time.Duration
+	cacheErrTTL           time.Duration
+	cacheInvalidHandleTTL time.Duration
+
 	httpTimeout time.Duration
 	plcTimeout  time.Duration
-	userAgent   string
-	plcLimiter  *rate.Limiter
-	// XXX: didWebLimitFunc        func(ctx context.Context, hostname string) error
-	// XXX: httpClient             *http.Client
-	// XXX: plcClient              *http.Client
-	skipHandleVerification bool
-	tryAuthoritativeDNS    bool
-	skipDNSSuffixes        []string
-	cacheCapacity          int
-	cacheHitTTL            time.Duration
-	cacheErrTTL            time.Duration
-	cacheInvalidHandleTTL  time.Duration
 }
 
 func defaultConfig() *dirConfig {
 	return &dirConfig{
-		plcURL:      DefaultPLCURL,
-		httpTimeout: DefaultHTTPTimeout,
+		plcURL:                 DefaultPLCURL,
+		tryAuthoritativeDNS:    false,
+		skipHandleDNSSuffixes:  DefaultSkipHandleDNSSuffixes,
+		skipHandleVerification: false,
+		userAgent:              DefaultUserAgent,
+		cacheCapacity:          DefaultCacheCapacity,
+		cacheHitTTL:            DefaultCacheHitTTL,
+		cacheErrTTL:            DefaultCacheErrTTL,
+		cacheInvalidHandleTTL:  DefaultCacheInvalidHandleTTL,
+		httpTimeout:            DefaultHTTPTimeout,
+		plcTimeout:             DefaultPLCTimeout,
 	}
 }
 
-// helper to ensure all values are in safe ranges (eg, no negative timeouts)
-func (cfg *dirConfig) ensureValid() {
-	// XXX: checks
+// helper to ensure all values are in safe ranges
+func (cfg *dirConfig) ensureValidConfig() {
+	if cfg.cacheCapacity < 0 {
+		cfg.cacheCapacity = 0
+	}
+	return
 }
 
 type Option func(*dirConfig)
+
+func NewBaseDirectory(opts ...Option) *BaseDirectory {
+	cfg := defaultConfig()
+	for _, opt := range opts {
+		opt(cfg)
+	}
+	cfg.ensureValidConfig()
+
+	return configBaseDir(cfg)
+}
 
 func NewDirectory(opts ...Option) *CacheDirectory {
 	cfg := defaultConfig()
 	for _, opt := range opts {
 		opt(cfg)
 	}
+	cfg.ensureValidConfig()
 
-	cfg.ensureValid()
+	base := configBaseDir(cfg)
+	cacheDir := NewCacheDirectory(base, cfg.cacheCapacity, cfg.cacheHitTTL, cfg.cacheErrTTL, cfg.cacheInvalidHandleTTL)
+	return cacheDir
+}
+
+func configBaseDir(cfg *dirConfig) *BaseDirectory {
 
 	ssrfHTTPDialer := ssrf.PublicOnlyDialer()
 	base := &BaseDirectory{
@@ -94,14 +122,19 @@ func NewDirectory(opts ...Option) *CacheDirectory {
 			},
 		},
 		TryAuthoritativeDNS:    cfg.tryAuthoritativeDNS,
-		SkipDNSDomainSuffixes:  cfg.skipDNSSuffixes,
+		SkipDNSDomainSuffixes:  cfg.skipHandleDNSSuffixes,
 		SkipHandleVerification: cfg.skipHandleVerification,
 		UserAgent:              cfg.userAgent,
 	}
 
-	cacheDir := NewCacheDirectory(base, cfg.cacheCapacity, cfg.cacheHitTTL, cfg.cacheErrTTL, cfg.cacheInvalidHandleTTL)
+	if cfg.httpClient != nil {
+		base.HTTPClient = *cfg.httpClient
+	}
+	if cfg.plcClient != nil {
+		base.PLCClient = cfg.plcClient
+	}
 
-	return cacheDir
+	return base
 }
 
 func WithPLCURL(val string) Option {
@@ -110,21 +143,21 @@ func WithPLCURL(val string) Option {
 	}
 }
 
-func WithPLCLimiter(limiter *rate.Limiter) Option {
+func WithHTTPClient(val *http.Client) Option {
 	return func(cfg *dirConfig) {
-		cfg.plcLimiter = limiter
+		cfg.httpClient = val
+	}
+}
+
+func WithPLCClient(val *http.Client) Option {
+	return func(cfg *dirConfig) {
+		cfg.plcClient = val
 	}
 }
 
 func WithUserAgent(val string) Option {
 	return func(cfg *dirConfig) {
 		cfg.userAgent = val
-	}
-}
-
-func WithHTTPTimeout(val time.Duration) Option {
-	return func(cfg *dirConfig) {
-		cfg.httpTimeout = val
 	}
 }
 
@@ -137,5 +170,17 @@ func WithSkipHandleVerification(val bool) Option {
 func WithTryAuthoritativeDNS(val bool) Option {
 	return func(cfg *dirConfig) {
 		cfg.tryAuthoritativeDNS = val
+	}
+}
+
+func WithHTTPTimeout(val time.Duration) Option {
+	return func(cfg *dirConfig) {
+		cfg.httpTimeout = val
+	}
+}
+
+func WithPLCTimeout(val time.Duration) Option {
+	return func(cfg *dirConfig) {
+		cfg.plcTimeout = val
 	}
 }
