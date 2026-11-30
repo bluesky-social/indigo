@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
-	"sync"
 
 	"lukechampine.com/blake3"
 )
@@ -15,26 +14,26 @@ const StateSize = 2048
 // this argument to the blake3.New() initializer seems to be arbitrary because we are using XOF mode
 const blake3Size = 64
 
-var hasherPool = sync.Pool{
-	New: func() any {
-		return blake3.New(blake3Size, nil)
-	},
-}
-
 // Hash maintains the incremental LtHash state for a multiset of byte elements
 // using 1024 little-endian 16-bit lanes and BLAKE3 XOF.
 //
 // Hash is not safe for concurrent use; callers must synchronize concurrent
-// reads and mutations externally.
+// reads and mutations externally. Hash is also not safe to copy naively (the
+// struct has pointer fields).
+//
+// Do not compare Hash structs directly; instead use [Hash.Equals].
 type Hash struct {
 	_      [0]func() // prevent '==' comparison (won't compile); use h.Equal(other) instead
 	lanes  [2048]byte
 	xofbuf [2048]byte
+	hasher *blake3.Hasher
 }
 
 // New initializes an empty [Hash].
 func New() *Hash {
-	return &Hash{}
+	return &Hash{
+		hasher: blake3.New(blake3Size, nil),
+	}
 }
 
 // Load initializes a [Hash] from existing (exported) state.
@@ -101,18 +100,19 @@ func (h *Hash) Sum256() [32]byte {
 // Updates h.xofbuf with the blake3 extended hash output (XOF) of the input element bytes.
 func (h *Hash) hashElem(elem []byte) {
 
-	hasher := hasherPool.Get().(*blake3.Hasher)
+	// defensively/redundantly check for nil condition
+	if h.hasher == nil {
+		h.hasher = blake3.New(blake3Size, nil)
+	}
 
-	hasher.Reset()
+	h.hasher.Reset()
 
 	// safe to ignore Write() return values here: the hash.Hash interface requires that Write (io.Writer) never returns an error, and always returns n as the size of input
-	hasher.Write(elem)
+	h.hasher.Write(elem)
 
 	// safe to ignore Read() return values here: xof.Read() is guaranteed to succeed up to 2^64 bytes, and we are reading only a couple kilobytes
 	// The blake3 implementation internally uses parallelization (WaitGroup) for XOF reads over 1024 bytes. That is inefficient for small reads, so do two partial reads instead.
-	xof := hasher.XOF()
+	xof := h.hasher.XOF()
 	xof.Read(h.xofbuf[0:1024])
 	xof.Read(h.xofbuf[1024:2048])
-
-	hasherPool.Put(hasher)
 }
