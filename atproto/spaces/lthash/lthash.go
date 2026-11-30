@@ -21,7 +21,7 @@ const blake3Size = 64
 // reads and mutations externally. Hash is also not safe to copy naively (the
 // struct has pointer fields).
 //
-// Do not compare Hash structs directly; instead use [Hash.Equals].
+// Do not compare Hash structs directly; instead use [Hash.Equal].
 type Hash struct {
 	_      [0]func() // prevent '==' comparison (won't compile); use h.Equal(other) instead
 	lanes  [2048]byte
