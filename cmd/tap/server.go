@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -196,7 +197,7 @@ func (ts *TapServer) handleResolveDID(c echo.Context) error {
 
 	ident, err := ts.idDir.LookupDID(c.Request().Context(), did)
 	if err != nil {
-		if err == identity.ErrDIDNotFound {
+		if errors.Is(err, identity.ErrDIDNotFound) {
 			return echo.NewHTTPError(http.StatusNotFound, "DID not found")
 		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to resolve DID")
