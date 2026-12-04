@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -139,6 +140,10 @@ type DidPayload struct {
 	DIDs []string `json:"dids"`
 }
 
+// Number of repos inserted per statement in handleAddRepos, keeping large
+// requests under the database's limit on bound parameters per statement.
+const addReposBatchSize = 1000
+
 func (ts *TapServer) handleAddRepos(c echo.Context) error {
 	ctx := c.Request().Context()
 
@@ -148,14 +153,22 @@ func (ts *TapServer) handleAddRepos(c echo.Context) error {
 	}
 
 	dids := make([]models.Repo, len(payload.DIDs))
-	for i, did := range payload.DIDs {
+	for i, raw := range payload.DIDs {
+		did, err := syntax.ParseDID(raw)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("improperly formatted DID: %q", raw))
+		}
 		dids[i] = models.Repo{
-			Did:   did,
+			Did:   did.String(),
 			State: models.RepoStatePending,
 		}
 	}
 
-	if err := ts.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&dids).Error; err != nil {
+	if len(dids) == 0 {
+		return c.NoContent(http.StatusOK)
+	}
+
+	if err := ts.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&dids, addReposBatchSize).Error; err != nil {
 		ts.logger.Error("failed to insert dids", "error", err)
 		return echo.NewHTTPError(http.StatusInternalServerError)
 	}
