@@ -66,7 +66,7 @@ func defaultConfig() *dirConfig {
 // internal helper to ensure all values are in safe ranges
 func (cfg *dirConfig) ensureValidConfig() {
 	if cfg.cacheCapacity < 0 {
-		cfg.cacheCapacity = 0
+		cfg.cacheCapacity = DefaultCacheCapacity
 	}
 	return
 }
@@ -151,12 +151,14 @@ func WithPLCURL(val string) Option {
 	}
 }
 
+// Overrides [WithHTTPTimeout].
 func WithHTTPClient(val *http.Client) Option {
 	return func(cfg *dirConfig) {
 		cfg.httpClient = val
 	}
 }
 
+// Overrides [WithPLCTimeout].
 func WithPLCClient(val *http.Client) Option {
 	return func(cfg *dirConfig) {
 		cfg.plcClient = val
