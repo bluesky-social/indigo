@@ -191,3 +191,27 @@ func WithPLCTimeout(val time.Duration) Option {
 		cfg.plcTimeout = val
 	}
 }
+
+func WithCacheCapacity(val int) Option {
+	return func(cfg *dirConfig) {
+		cfg.cacheCapacity = val
+	}
+}
+
+func WithCacheHitTTL(val time.Duration) Option {
+	return func(cfg *dirConfig) {
+		cfg.cacheHitTTL = val
+	}
+}
+
+func WithCacheErrTTL(val time.Duration) Option {
+	return func(cfg *dirConfig) {
+		cfg.cacheErrTTL = val
+	}
+}
+
+func WithCacheInvalidHandleTTL(val time.Duration) Option {
+	return func(cfg *dirConfig) {
+		cfg.cacheInvalidHandleTTL = val
+	}
+}
