@@ -21,6 +21,8 @@ import (
 	"github.com/google/go-querystring/query"
 )
 
+const userAgentStr = "indigo-oauth"
+
 var jwtExpirationDuration = 30 * time.Second
 
 // Service-level client. Used to establish and refrsh OAuth sessions, but is not itself account or session specific, and can not be used directly to make API calls on behalf of a user.
@@ -53,7 +55,7 @@ type ClientConfig struct {
 
 // Constructs a [ClientApp] based on configuration.
 func NewClientApp(config *ClientConfig, store ClientAuthStore) *ClientApp {
-	userAgent := "indigo-oauth"
+	userAgent := userAgentStr
 	if config.UserAgent != "" {
 		userAgent = config.UserAgent
 	}
@@ -81,7 +83,7 @@ func NewPublicConfig(clientID, callbackURL string, scopes []string) ClientConfig
 	c := ClientConfig{
 		ClientID:    clientID,
 		CallbackURL: callbackURL,
-		UserAgent:   "indigo-oauth",
+		UserAgent:   userAgentStr,
 		Scopes:      scopes,
 	}
 	return c
@@ -97,7 +99,7 @@ func NewLocalhostConfig(callbackURL string, scopes []string) ClientConfig {
 	c := ClientConfig{
 		ClientID:    fmt.Sprintf("http://localhost?%s", params.Encode()),
 		CallbackURL: callbackURL,
-		UserAgent:   "indigo-oauth",
+		UserAgent:   userAgentStr,
 		Scopes:      scopes,
 	}
 	return c
