@@ -47,7 +47,7 @@ func ParseATURI(raw string) (ATURI, error) {
 	rkey, rest, ok := strings.Cut(rest, "/")
 	_, err = ParseRecordKey(rkey)
 	if err != nil {
-		return "", fmt.Errorf("AT-URI record key not valid: %s", collection)
+		return "", fmt.Errorf("AT-URI record key not valid: %s", rkey)
 	}
 	if !ok {
 		return ATURI(raw), nil
