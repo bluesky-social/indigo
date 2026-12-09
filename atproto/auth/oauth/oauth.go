@@ -21,6 +21,8 @@ import (
 	"github.com/google/go-querystring/query"
 )
 
+const userAgentStr = "indigo-oauth"
+
 var jwtExpirationDuration = 30 * time.Second
 
 // Service-level client. Used to establish and refrsh OAuth sessions, but is not itself account or session specific, and can not be used directly to make API calls on behalf of a user.
@@ -53,33 +55,24 @@ type ClientConfig struct {
 
 // Constructs a [ClientApp] based on configuration.
 func NewClientApp(config *ClientConfig, store ClientAuthStore) *ClientApp {
+	userAgent := userAgentStr
+	if config.UserAgent != "" {
+		userAgent = config.UserAgent
+	}
+	dir := identity.NewDirectory(
+		identity.WithUserAgent(userAgent),
+	)
 	app := &ClientApp{
 		Client: &http.Client{
 			Timeout:   30 * time.Second,
 			Transport: ssrf.PublicOnlyTransport(),
 		},
 		Resolver: NewResolver(),
-		Dir:      identity.DefaultDirectory(),
+		Dir:      dir,
 		Config:   config,
 		Store:    store,
 	}
-	if config.UserAgent != "" {
-		app.Resolver.UserAgent = config.UserAgent
-
-		// unpack DefaultDirectory nested type and insert UserAgent (and log failure in case default types change)
-		dirAgent := false
-		cdir, ok := app.Dir.(*identity.CacheDirectory)
-		if ok {
-			bdir, ok := cdir.Inner.(*identity.BaseDirectory)
-			if ok {
-				dirAgent = true
-				bdir.UserAgent = config.UserAgent
-			}
-		}
-		if !dirAgent {
-			slog.Info("OAuth ClientApp identity directory User-Agent not configured")
-		}
-	}
+	app.Resolver.UserAgent = userAgent
 	return app
 }
 
@@ -90,7 +83,7 @@ func NewPublicConfig(clientID, callbackURL string, scopes []string) ClientConfig
 	c := ClientConfig{
 		ClientID:    clientID,
 		CallbackURL: callbackURL,
-		UserAgent:   "indigo-sdk",
+		UserAgent:   userAgentStr,
 		Scopes:      scopes,
 	}
 	return c
@@ -106,7 +99,7 @@ func NewLocalhostConfig(callbackURL string, scopes []string) ClientConfig {
 	c := ClientConfig{
 		ClientID:    fmt.Sprintf("http://localhost?%s", params.Encode()),
 		CallbackURL: callbackURL,
-		UserAgent:   "indigo-sdk",
+		UserAgent:   userAgentStr,
 		Scopes:      scopes,
 	}
 	return c

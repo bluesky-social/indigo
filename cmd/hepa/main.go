@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"runtime"
 	"strings"
@@ -21,7 +20,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/bluesky-social/indigo/automod/capture"
 	"github.com/bluesky-social/indigo/automod/consumer"
-	"github.com/bluesky-social/indigo/util/ssrf"
 
 	"github.com/earthboundkid/versioninfo/v2"
 	"github.com/urfave/cli/v3"
@@ -207,28 +205,24 @@ func run(args []string) error {
 }
 
 func configDirectory(cmd *cli.Command) (identity.Directory, error) {
-	baseDir := identity.BaseDirectory{
-		PLCURL: cmd.String("atp-plc-host"),
-		HTTPClient: http.Client{
-			Timeout:   time.Second * 15,
-			Transport: ssrf.PublicOnlyTransport(),
-		},
-		PLCClient: &http.Client{
-			Timeout: time.Second * 10,
-		},
-		PLCLimiter:            rate.NewLimiter(rate.Limit(cmd.Int("plc-rate-limit")), 1),
-		TryAuthoritativeDNS:   true,
-		SkipDNSDomainSuffixes: []string{".bsky.social", ".staging.bsky.dev"},
-	}
+	baseDir := identity.NewBaseDirectory(
+		identity.WithUserAgent("indigo-hepa"),
+		identity.WithPLCURL(cmd.String("atp-plc-host")),
+
+		// TODO: should probably disable authoritative DNS
+		identity.WithTryAuthoritativeDNS(true),
+	)
+	baseDir.PLCLimiter = rate.NewLimiter(rate.Limit(cmd.Int("plc-rate-limit")), 1)
+
 	var dir identity.Directory
 	if cmd.String("redis-url") != "" {
-		rdir, err := redisdir.NewRedisDirectory(&baseDir, cmd.String("redis-url"), time.Hour*24, time.Minute*2, time.Minute*5, 10_000)
+		rdir, err := redisdir.NewRedisDirectory(baseDir, cmd.String("redis-url"), time.Hour*24, time.Minute*2, time.Minute*5, 10_000)
 		if err != nil {
 			return nil, err
 		}
 		dir = rdir
 	} else {
-		dir = identity.NewCacheDirectory(&baseDir, 1_500_000, time.Hour*24, time.Minute*2, time.Minute*5)
+		dir = identity.NewCacheDirectory(baseDir, 1_500_000, time.Hour*24, time.Minute*2, time.Minute*5)
 	}
 	return dir, nil
 }
