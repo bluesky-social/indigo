@@ -53,33 +53,24 @@ type ClientConfig struct {
 
 // Constructs a [ClientApp] based on configuration.
 func NewClientApp(config *ClientConfig, store ClientAuthStore) *ClientApp {
+	userAgent := "indigo-sdk"
+	if config.UserAgent != "" {
+		userAgent = config.UserAgent
+	}
+	dir := identity.NewDirectory(
+		identity.WithUserAgent(userAgent),
+	)
 	app := &ClientApp{
 		Client: &http.Client{
 			Timeout:   30 * time.Second,
 			Transport: ssrf.PublicOnlyTransport(),
 		},
 		Resolver: NewResolver(),
-		Dir:      identity.DefaultDirectory(),
+		Dir:      dir,
 		Config:   config,
 		Store:    store,
 	}
-	if config.UserAgent != "" {
-		app.Resolver.UserAgent = config.UserAgent
-
-		// unpack DefaultDirectory nested type and insert UserAgent (and log failure in case default types change)
-		dirAgent := false
-		cdir, ok := app.Dir.(*identity.CacheDirectory)
-		if ok {
-			bdir, ok := cdir.Inner.(*identity.BaseDirectory)
-			if ok {
-				dirAgent = true
-				bdir.UserAgent = config.UserAgent
-			}
-		}
-		if !dirAgent {
-			slog.Info("OAuth ClientApp identity directory User-Agent not configured")
-		}
-	}
+	app.Resolver.UserAgent = userAgent
 	return app
 }
 
