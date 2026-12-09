@@ -73,7 +73,7 @@ func (cfg *dirConfig) ensureValidConfig() {
 // Option is a type-signature relevant for configuring NewDirectory or NewBaseDirectory.
 type Option func(*dirConfig)
 
-// NewDirectory creates and configures a new identity directory with the provided options.
+// NewBaseDirectory creates and configures a new identity directory with the provided options.
 func NewBaseDirectory(opts ...Option) *BaseDirectory {
 	cfg := defaultConfig()
 	for _, opt := range opts {
