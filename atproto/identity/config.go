@@ -62,7 +62,7 @@ func defaultConfig() *dirConfig {
 	}
 }
 
-// helper to ensure all values are in safe ranges
+// internal helper to ensure all values are in safe ranges
 func (cfg *dirConfig) ensureValidConfig() {
 	if cfg.cacheCapacity < 0 {
 		cfg.cacheCapacity = 0
@@ -70,8 +70,10 @@ func (cfg *dirConfig) ensureValidConfig() {
 	return
 }
 
+// Option is a type-signature relevant for configuring NewDirectory or NewBaseDirectory.
 type Option func(*dirConfig)
 
+// NewDirectory creates and configures a new identity directory with the provided options.
 func NewBaseDirectory(opts ...Option) *BaseDirectory {
 	cfg := defaultConfig()
 	for _, opt := range opts {
@@ -82,6 +84,11 @@ func NewBaseDirectory(opts ...Option) *BaseDirectory {
 	return configBaseDir(cfg)
 }
 
+// NewDirectory creates and configures a new identity directory with the provided options on top of reasonable safe defaults.
+//
+// It returns a [BaseDirectory] wrapped with a [CacheDirectory].
+//
+// The BaseDirectory will use HTTP clients with SSRF protections enabled, unless a custom HTTP client is provided. If an HTTP proxy is configured (via environment variable), the SSRF protections will not apply to external requests (it is the responsibility of the proxy to handle SSRF). However, note that the default SSRF protections will apply to connections to the HTTP proxy itself, which breaks the common case of local-network HTTP proxies. In this situation, calling code and applications need to configure a custom HTTP client.
 func NewDirectory(opts ...Option) *CacheDirectory {
 	cfg := defaultConfig()
 	for _, opt := range opts {

@@ -54,10 +54,10 @@ var ErrKeyNotDeclared = errors.New("DID document did not declare a relevant publ
 // Handle was invalid, in a situation where a valid handle is required.
 var ErrInvalidHandle = errors.New("invalid handle")
 
-// Returns a reasonable Directory implementation for applications
+// DefaultDirectory returns a newly configured directory with reasonable safe defaults for most applications.
 //
-// If an HTTP proxy is configured (via environment variable), SSRF protections will not apply to external requests (it is the responsibility of the proxy to handle SSRF). However, note that the default SSRF protections will apply to connections to the HTTP proxy itself, which breaks the common case of local-network HTTP proxies. In this situation, calling code and applications need to configure a custom [identity.Directory].
-func DefaultDirectory() *CacheDirectory {
+// It is the same as calling [NewDirectory] with "TryAuthoritativeDNS" configured (for historical reasons).
+func DefaultDirectory() Directory {
 	return NewDirectory(
 		WithTryAuthoritativeDNS(true),
 	)

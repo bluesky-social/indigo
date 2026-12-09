@@ -11,7 +11,9 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// The zero value ('BaseDirectory{}') is a functional [Directory], but it does not include protections against untrusted network endpoints (eg, SSRF). Use [DefaultDirectory()] or explicitly configure HTTPClient with a safely configured [http.Client].
+// BaseDirectory implements direct network resolution of identifiers. The [NewBaseDirectory] constructor should be used to initialize and configure the struct in almost all cases.
+//
+// The zero value ('BaseDirectory{}') is technically functional, but does not include important protections for against untrusted network endpoints (eg, SSRF).
 type BaseDirectory struct {
 	// if non-empty, this string should have URL method, hostname, and optional port; it should not have a path or trailing slash
 	PLCURL string
