@@ -21,8 +21,8 @@ func newCharset(sets ...string) charset {
 }
 
 func (cs *charset) matches(str string) bool {
-	for _, c := range str {
-		if c >= 256 || !cs[c] {
+	for i := 0; i < len(str); i++ {
+		if !cs[str[i]] {
 			return false
 		}
 	}
