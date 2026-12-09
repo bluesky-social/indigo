@@ -89,7 +89,7 @@ func TestCacheCoalesce(t *testing.T) {
 
 	base := BaseDirectory{
 		PLCURL: "https://plc.directory",
-		HTTPClient: http.Client{
+		HTTPClient: &http.Client{
 			Timeout:   time.Second * 15,
 			Transport: ssrf.PublicOnlyTransport(),
 		},

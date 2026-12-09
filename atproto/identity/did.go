@@ -163,7 +163,7 @@ func (d *BaseDirectory) resolveDIDPLC(ctx context.Context, did syntax.DID) ([]by
 
 	c := d.PLCClient
 	if c == nil {
-		c = &d.HTTPClient
+		c = d.HTTPClient
 	}
 
 	resp, err := c.Do(req)
