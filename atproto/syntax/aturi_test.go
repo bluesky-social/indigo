@@ -120,3 +120,30 @@ func TestATURINoPanic(t *testing.T) {
 		_ = bad.Path()
 	}
 }
+
+func BenchmarkParseATURI(b *testing.B) {
+	val := "at://did:plc:kkwbptoqrj4yu7hgoey6onam/dev.atbin.record/3n47udu5e2r22"
+
+	b.ReportAllocs()
+	for range b.N {
+		_, err := ParseATURI(val)
+		if err != nil {
+			b.Fail()
+		}
+	}
+}
+
+func FuzzParseATURI(f *testing.F) {
+
+	f.Add("at://did:plc:kkwbptoqrj4yu7hgoey6onam/dev.atbin.record/3n47udu5e2r22")
+	f.Add("at://did:abc:123/io.nsid.someFunc/record-KEY")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		out, _ := ParseATURI(s)
+		_ = out.Authority()
+		_ = out.Collection()
+		_ = out.RecordKey()
+		_ = out.Normalize()
+		_ = out.Path()
+	})
+}

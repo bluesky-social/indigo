@@ -74,3 +74,24 @@ func TestNSIDNoPanic(t *testing.T) {
 		_ = bad.Normalize()
 	}
 }
+
+func BenchmarkParseNSID(b *testing.B) {
+	val := "dev.atbin.record"
+
+	b.ReportAllocs()
+	for range b.N {
+		_, err := ParseNSID(val)
+		if err != nil {
+			b.Fail()
+		}
+	}
+}
+
+func FuzzParseNSID(f *testing.F) {
+
+	f.Add("dev.atbin.record")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		_, _ = ParseNSID(s)
+	})
+}

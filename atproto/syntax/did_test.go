@@ -67,3 +67,25 @@ func TestDIDNoPanic(t *testing.T) {
 		_ = bad.AtIdentifier().String()
 	}
 }
+
+func BenchmarkParseDID(b *testing.B) {
+	val := "did:plc:kkwbptoqrj4yu7hgoey6onam"
+
+	b.ReportAllocs()
+	for range b.N {
+		_, err := ParseDID(val)
+		if err != nil {
+			b.Fail()
+		}
+	}
+}
+
+func FuzzParseDID(f *testing.F) {
+
+	f.Add("did:plc:kkwbptoqrj4yu7hgoey6onam")
+	f.Add("did:web:example.com")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		_, _ = ParseDID(s)
+	})
+}

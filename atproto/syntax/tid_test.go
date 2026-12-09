@@ -129,3 +129,11 @@ func TestTIDClock(t *testing.T) {
 		last = next
 	}
 }
+
+func BenchmarkTIDClock_Next(b *testing.B) {
+	b.ReportAllocs()
+	clock := NewTIDClock(1)
+	for b.Loop() {
+		_ = clock.Next()
+	}
+}
