@@ -13,6 +13,7 @@ import (
 // Always use [ParseCID] instead of wrapping strings directly, especially when working with network input.
 type CID string
 
+var cidChars = newCharset(asciiLower, asciiUpper, asciiDigit, "+=")
 var cidRegex = regexp.MustCompile(`^[a-zA-Z0-9+=]{8,256}$`)
 
 func ParseCID(raw string) (CID, error) {
@@ -25,9 +26,8 @@ func ParseCID(raw string) (CID, error) {
 	if len(raw) < 8 {
 		return "", errors.New("CID is too short (8 chars min)")
 	}
-
-	if !cidRegex.MatchString(raw) {
-		return "", errors.New("CID syntax didn't validate via regex")
+	if !cidChars.matches(raw) {
+		return "", errors.New("CID does not match allowed characters")
 	}
 	if strings.HasPrefix(raw, "Qm") {
 		return "", errors.New("CIDv0 not allowed in this version of atproto")
