@@ -106,7 +106,7 @@ func configBaseDir(cfg *dirConfig) *BaseDirectory {
 	ssrfHTTPDialer := ssrf.PublicOnlyDialer()
 	base := &BaseDirectory{
 		PLCURL: cfg.plcURL,
-		HTTPClient: http.Client{
+		HTTPClient: &http.Client{
 			Timeout: cfg.httpTimeout,
 			Transport: &http.Transport{
 				Proxy:             http.ProxyFromEnvironment,
@@ -135,7 +135,7 @@ func configBaseDir(cfg *dirConfig) *BaseDirectory {
 	}
 
 	if cfg.httpClient != nil {
-		base.HTTPClient = *cfg.httpClient
+		base.HTTPClient = cfg.httpClient
 	}
 	if cfg.plcClient != nil {
 		base.PLCClient = cfg.plcClient

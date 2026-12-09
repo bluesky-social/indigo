@@ -22,7 +22,7 @@ type BaseDirectory struct {
 	// If not nil, this function will be called inline with DID Web lookups, and can be used to limit the number of requests to a given hostname
 	DIDWebLimitFunc func(ctx context.Context, hostname string) error
 	// HTTP client used for did:web and HTTP (well-known) handle resolution. It is important this include SSRF protections; `http.DefaultClient` and bare `http.Client{}` do not.
-	HTTPClient http.Client
+	HTTPClient *http.Client
 	// HTTP client used for did:plc resolution. If nil, HTTPClient is used.
 	// The PLC directory service is configured (via PLCURL) and are fewer hardening concerns than did:web or handle resolution.
 	PLCClient *http.Client
