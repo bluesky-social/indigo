@@ -844,7 +844,8 @@ func (s *SchemaString) Validate(d any, flags ValidateFlags) error {
 				return err
 			}
 		case "at-uri":
-			if _, err := syntax.ParseATURI(v); err != nil {
+			// can be global (at://) or space (at:space/)
+			if _, err := syntax.ParseAnyATURI(v); err != nil {
 				return err
 			}
 		case "space-ref":
