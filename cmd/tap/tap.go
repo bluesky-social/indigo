@@ -4,13 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/cmd/tap/models"
-	"github.com/bluesky-social/indigo/util/ssrf"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
@@ -63,19 +61,10 @@ func NewTap(config TapConfig) (*Tap, error) {
 		return nil, err
 	}
 
-	bdir := identity.BaseDirectory{
-		PLCURL: config.PLCURL,
-		HTTPClient: http.Client{
-			Timeout:   time.Second * 15,
-			Transport: ssrf.PublicOnlyTransport(),
-		},
-		PLCClient: &http.Client{
-			Timeout: time.Second * 10,
-		},
-		TryAuthoritativeDNS:   false,
-		SkipDNSDomainSuffixes: []string{".bsky.social"},
-	}
-	cdir := identity.NewCacheDirectory(&bdir, config.IdentityCacheSize, time.Hour*24, time.Minute*2, time.Minute*5)
+	cdir := identity.NewDirectory(
+		identity.WithPLCURL(config.PLCURL),
+		identity.WithCacheCapacity(config.IdentityCacheSize),
+	)
 
 	logger := slog.Default().With("system", "tap")
 
