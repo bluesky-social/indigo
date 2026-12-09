@@ -53,7 +53,7 @@ type ClientConfig struct {
 
 // Constructs a [ClientApp] based on configuration.
 func NewClientApp(config *ClientConfig, store ClientAuthStore) *ClientApp {
-	userAgent := "indigo-sdk"
+	userAgent := "indigo-oauth"
 	if config.UserAgent != "" {
 		userAgent = config.UserAgent
 	}
@@ -81,7 +81,7 @@ func NewPublicConfig(clientID, callbackURL string, scopes []string) ClientConfig
 	c := ClientConfig{
 		ClientID:    clientID,
 		CallbackURL: callbackURL,
-		UserAgent:   "indigo-sdk",
+		UserAgent:   "indigo-oauth",
 		Scopes:      scopes,
 	}
 	return c
@@ -97,7 +97,7 @@ func NewLocalhostConfig(callbackURL string, scopes []string) ClientConfig {
 	c := ClientConfig{
 		ClientID:    fmt.Sprintf("http://localhost?%s", params.Encode()),
 		CallbackURL: callbackURL,
-		UserAgent:   "indigo-sdk",
+		UserAgent:   "indigo-oauth",
 		Scopes:      scopes,
 	}
 	return c

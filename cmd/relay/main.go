@@ -321,7 +321,10 @@ func runRelay(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
+	userAgent := fmt.Sprintf("indigo-relay/%s (atproto-relay)", versioninfo.Short())
+
 	dir := identity.NewDirectory(
+		identity.WithUserAgent(userAgent),
 		identity.WithSkipHandleVerification(true),
 		identity.WithPLCURL(cmd.String("plc-host")),
 		identity.WithHTTPTimeout(time.Second*5),
@@ -349,7 +352,7 @@ func runRelay(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	relayConfig := relay.DefaultRelayConfig()
-	relayConfig.UserAgent = fmt.Sprintf("indigo-relay/%s (atproto-relay)", versioninfo.Short())
+	relayConfig.UserAgent = userAgent
 	relayConfig.ConcurrencyPerHost = cmd.Int("host-concurrency")
 	relayConfig.DefaultRepoLimit = cmd.Int64("default-account-limit")
 	relayConfig.HostPerDayLimit = cmd.Int64("new-hosts-per-day-limit")

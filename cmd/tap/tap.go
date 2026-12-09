@@ -62,6 +62,7 @@ func NewTap(config TapConfig) (*Tap, error) {
 	}
 
 	cdir := identity.NewDirectory(
+		identity.WithUserAgent(userAgent()),
 		identity.WithPLCURL(config.PLCURL),
 		identity.WithCacheCapacity(config.IdentityCacheSize),
 	)

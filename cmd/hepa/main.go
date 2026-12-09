@@ -206,6 +206,7 @@ func run(args []string) error {
 
 func configDirectory(cmd *cli.Command) (identity.Directory, error) {
 	baseDir := identity.NewBaseDirectory(
+		identity.WithUserAgent("indigo-hepa"),
 		identity.WithPLCURL(cmd.String("atp-plc-host")),
 
 		// TODO: should probably disable authoritative DNS
