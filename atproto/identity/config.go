@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/bluesky-social/indigo/util/ssrf"
@@ -50,7 +51,7 @@ func defaultConfig() *dirConfig {
 	return &dirConfig{
 		plcURL:                 DefaultPLCURL,
 		tryAuthoritativeDNS:    false,
-		skipHandleDNSSuffixes:  DefaultSkipHandleDNSSuffixes,
+		skipHandleDNSSuffixes:  slices.Clone(DefaultSkipHandleDNSSuffixes),
 		skipHandleVerification: false,
 		userAgent:              DefaultUserAgent,
 		cacheCapacity:          DefaultCacheCapacity,
