@@ -20,44 +20,52 @@ func ParseATURI(raw string) (ATURI, error) {
 	if len(raw) > 8192 {
 		return "", errors.New("ATURI is too long (8192 chars max)")
 	}
-	parts := aturiRegex.FindStringSubmatch(raw)
-	if parts == nil || len(parts) < 2 || parts[0] == "" {
-		return "", errors.New("AT-URI syntax didn't validate via regex")
+
+	rest, ok := strings.CutPrefix(raw, "at://")
+	if !ok {
+		return "", errors.New("AT-URI prefix did not match 'at://'")
 	}
-	// verify authority as either a DID or NSID
-	_, err := ParseAtIdentifier(parts[1])
+
+	authority, rest, ok := strings.Cut(rest, "/")
+	_, err := ParseAtIdentifier(authority)
 	if err != nil {
-		return "", fmt.Errorf("AT-URI authority section neither a DID nor Handle: %s", parts[1])
+		return "", fmt.Errorf("AT-URI authority section neither a DID nor Handle: %s", authority)
 	}
-	if len(parts) >= 4 && parts[3] != "" {
-		_, err := ParseNSID(parts[3])
-		if err != nil {
-			return "", fmt.Errorf("AT-URI first path segment not an NSID: %s", parts[3])
-		}
+	if !ok {
+		return ATURI(raw), nil
 	}
-	if len(parts) >= 6 && parts[5] != "" {
-		_, err := ParseRecordKey(parts[5])
-		if err != nil {
-			return "", fmt.Errorf("AT-URI second path segment not a RecordKey: %s", parts[5])
-		}
+
+	collection, rest, ok := strings.Cut(rest, "/")
+	_, err = ParseNSID(collection)
+	if err != nil {
+		return "", fmt.Errorf("AT-URI collection not a valid NSID: %s", collection)
 	}
-	return ATURI(raw), nil
+	if !ok {
+		return ATURI(raw), nil
+	}
+
+	rkey, rest, ok := strings.Cut(rest, "/")
+	_, err = ParseRecordKey(rkey)
+	if err != nil {
+		return "", fmt.Errorf("AT-URI record key not valid: %s", collection)
+	}
+	if !ok {
+		return ATURI(raw), nil
+	}
+
+	return "", fmt.Errorf("AT-URI has too many path segments")
 }
 
 // Every valid ATURI has a valid AtIdentifier in the authority position.
 //
 // If this ATURI is malformed, returns empty
 func (n ATURI) Authority() AtIdentifier {
-	parts := strings.SplitN(string(n), "/", 4)
-	if len(parts) < 3 {
-		// something has gone wrong (would not validate)
+	rest, ok := strings.CutPrefix(string(n), "at://")
+	if !ok {
 		return ""
 	}
-	atid, err := ParseAtIdentifier(parts[2])
-	if err != nil {
-		return ""
-	}
-	return atid
+	authority, _, _ := strings.Cut(rest, "/")
+	return AtIdentifier(authority)
 }
 
 // Returns path segment, without leading slash, as would be used in an atproto repository key. Or empty string if there is no path.
