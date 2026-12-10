@@ -9,10 +9,10 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/repo/mst"
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/bluesky-social/indigo/dasl/car"
 
-	blocks "github.com/ipfs/go-block-format"
+	daslcid "github.com/hyphacoop/go-dasl/cid"
 	"github.com/ipfs/go-cid"
-	"github.com/ipld/go-car"
 	"github.com/multiformats/go-multihash"
 )
 
@@ -21,50 +21,56 @@ var ErrNoCommit = errors.New("no commit")
 
 func LoadRepoFromCAR(ctx context.Context, r io.Reader) (*Commit, *Repo, error) {
 
-	//bs := blockstore.NewBlockstore(datastore.NewMapDatastore())
 	bs := NewTinyBlockstore()
 
-	cr, err := car.NewCarReader(r)
+	// default block size limit is 5 MByte
+	cr := car.NewReader(r)
+
+	hdr, err := cr.Header()
 	if err != nil {
 		return nil, nil, err
 	}
 
-	if cr.Header.Version != 1 {
-		return nil, nil, fmt.Errorf("unsupported CAR file version: %d", cr.Header.Version)
+	if hdr.Version != 1 {
+		return nil, nil, fmt.Errorf("unsupported CAR file version: %d", hdr.Version)
 	}
-	if len(cr.Header.Roots) < 1 {
+	if len(hdr.Roots) < 1 {
 		return nil, nil, fmt.Errorf("CAR file missing root CID")
 	}
-	commitCID := cr.Header.Roots[0]
+	commitCID, err := transmuteCID(hdr.Roots[0])
+	if err != nil {
+		return nil, nil, err
+	}
 	if err := validateCIDType(commitCID); err != nil {
 		return nil, nil, err
 	}
 
-	for {
-		blk, err := cr.Next()
+	for cr.Scan() {
+		c, err := transmuteCID(cr.CID())
 		if err != nil {
-			if err == io.EOF {
-				break
-			}
+			return nil, nil, err
+		}
+		blk := cr.Data()
+
+		if err := validateCIDType(c); err != nil {
 			return nil, nil, err
 		}
 
-		if err := validateCIDType(blk.Cid()); err != nil {
-			return nil, nil, err
-		}
-
-		if err := bs.Put(ctx, blk); err != nil {
+		if err := bs.Put(ctx, c, blk); err != nil {
 			return nil, nil, err
 		}
 	}
+	if err := cr.Err(); err != nil {
+		return nil, nil, err
+	}
 
-	commitBlock, err := bs.Get(ctx, commitCID)
+	commitBytes, err := bs.Get(ctx, commitCID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("reading commit block from CAR file: %w", err)
 	}
 
 	var commit Commit
-	if err := commit.UnmarshalCBOR(bytes.NewReader(commitBlock.RawData())); err != nil {
+	if err := commit.UnmarshalCBOR(bytes.NewReader(commitBytes)); err != nil {
 		return nil, nil, fmt.Errorf("parsing commit block from CAR file: %w", err)
 	}
 	if err := commit.VerifyStructure(); err != nil {
@@ -88,47 +94,57 @@ func LoadRepoFromCAR(ctx context.Context, r io.Reader) (*Commit, *Repo, error) {
 // LoadCommitFromCAR is like LoadRepoFromCAR() but filters to only return the commit object.
 // Also returns the commit CID.
 func LoadCommitFromCAR(ctx context.Context, r io.Reader) (*Commit, *cid.Cid, error) {
-	cr, err := car.NewCarReader(r)
+	cr := car.NewReader(r)
+	hdr, err := cr.Header()
 	if err != nil {
 		return nil, nil, err
 	}
-	if cr.Header.Version != 1 {
-		return nil, nil, fmt.Errorf("unsupported CAR file version: %d", cr.Header.Version)
+	if hdr.Version != 1 {
+		return nil, nil, fmt.Errorf("unsupported CAR file version: %d", hdr.Version)
 	}
-	if len(cr.Header.Roots) < 1 {
+	if len(hdr.Roots) < 1 {
 		return nil, nil, ErrNoRoot
 	}
-	commitCID := cr.Header.Roots[0]
+	commitCID, err := transmuteCID(hdr.Roots[0])
+	if err != nil {
+		return nil, nil, err
+	}
 	if err := validateCIDType(commitCID); err != nil {
 		return nil, nil, err
 	}
 
-	var commitBlock blocks.Block
-	for {
-		blk, err := cr.Next()
+	var commitBytes []byte
+	for cr.Scan() {
+		c, err := transmuteCID(cr.CID())
 		if err != nil {
-			if err == io.EOF {
-				break
-			}
 			return nil, nil, err
 		}
+		blk := cr.Data()
 
-		if blk.Cid().Equals(commitCID) {
-			commitBlock = blk
+		if c.Equals(commitCID) {
+			commitBytes = blk
 			break
 		}
 	}
-	if commitBlock == nil {
+	if err := cr.Err(); err != nil {
+		return nil, nil, err
+	}
+	if commitBytes == nil {
 		return nil, nil, ErrNoCommit
 	}
 	var commit Commit
-	if err := commit.UnmarshalCBOR(bytes.NewReader(commitBlock.RawData())); err != nil {
+	if err := commit.UnmarshalCBOR(bytes.NewReader(commitBytes)); err != nil {
 		return nil, nil, fmt.Errorf("parsing commit block from CAR file: %w", err)
 	}
 	if err := commit.VerifyStructure(); err != nil {
 		return nil, nil, fmt.Errorf("parsing commit block from CAR file: %w", err)
 	}
 	return &commit, &commitCID, nil
+}
+
+func transmuteCID(c daslcid.Cid) (cid.Cid, error) {
+	_, out, err := cid.CidFromBytes(c.Bytes())
+	return out, err
 }
 
 // all atproto CAR CIDs must be "blessed" type: CIDv1 with SHA-256

@@ -10,8 +10,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/repo/mst"
 
 	"github.com/ipfs/go-cid"
-	"github.com/ipfs/go-datastore"
-	blockstore "github.com/ipfs/go-ipfs-blockstore"
 	"github.com/multiformats/go-multihash"
 	"github.com/stretchr/testify/assert"
 )
@@ -189,7 +187,7 @@ func randomOperations(t *testing.T, size, opCount, iterations int) {
 		}
 
 		// extract diff as separate tree, and validate that
-		diffBlocks := blockstore.NewBlockstore(datastore.NewMapDatastore())
+		diffBlocks := NewTinyBlockstore()
 		diffRoot, err := tree.WriteDiffBlocks(ctx, diffBlocks)
 		if err != nil {
 			t.Fatal(err)
