@@ -134,3 +134,16 @@ Checkout the `atproto` repo in another terminal and run:
 In this repo (indigo), start a Relay, in two separate terminals:
 
     make run-dev-relay
+
+## Fuzzing and Benchmarking
+
+```
+
+# in a directory
+go test -bench .
+go test -fuzz .
+
+# specific test name
+go test -bench BenchmarkParseRecordKey
+go test -fuzz FuzzParseRecordKey
+```
