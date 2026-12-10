@@ -9,7 +9,7 @@ import (
 
 var aturiRegex = regexp.MustCompile(`^at:\/\/(?P<authority>[a-zA-Z0-9._:%-]+)(\/(?P<collection>[a-zA-Z0-9-.]+)(\/(?P<rkey>[a-zA-Z0-9_~.:-]{1,512}))?)?$`)
 
-// String type which represents a syntaxtually valid AT URI, as would pass Lexicon syntax validation for the 'at-uri' field (no query or fragment parts)
+// String type which represents a syntaxtually valid global broadcast AT URI: one starting with the legacy "at://" prefix.
 //
 // Always use [ParseATURI] instead of wrapping strings directly, especially when working with input.
 //
@@ -18,7 +18,7 @@ type ATURI string
 
 func ParseATURI(raw string) (ATURI, error) {
 	if len(raw) > 8192 {
-		return "", errors.New("ATURI is too long (8192 chars max)")
+		return "", errors.New("AT-URI is too long (8192 chars max)")
 	}
 	parts := aturiRegex.FindStringSubmatch(raw)
 	if parts == nil || len(parts) < 2 || parts[0] == "" {

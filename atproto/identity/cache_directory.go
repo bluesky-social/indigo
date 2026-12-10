@@ -73,7 +73,7 @@ func (d *CacheDirectory) updateHandle(ctx context.Context, h syntax.Handle) hand
 			DID:     "",
 			Err:     err,
 		}
-		// don't cache ctx cancelation or timeout errors
+		// don't cache ctx cancellation or timeout errors
 		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			d.handleCache.Add(h, he)
 		}

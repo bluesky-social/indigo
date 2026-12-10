@@ -28,7 +28,7 @@ func NewAbyssClient(host, password, ratelimitBypass string) AbyssClient {
 		Client:          *util.RobustHTTPClient(),
 		Host:            host,
 		Password:        password,
-		RatelimitBypass: password,
+		RatelimitBypass: ratelimitBypass,
 	}
 }
 
