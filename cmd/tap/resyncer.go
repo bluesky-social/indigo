@@ -291,7 +291,7 @@ func (r *Resyncer) doResync(ctx context.Context, did string) (bool, error) {
 			return nil
 		}
 
-		rec, err := atdata.UnmarshalCBOR(blk.RawData())
+		rec, err := atdata.UnmarshalCBOR(blk)
 		if err != nil {
 			// do not fail here
 			// we end up storing the CID but not passing the record along in the outbox
