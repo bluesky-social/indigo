@@ -1,6 +1,7 @@
 package atcrypto
 
 import (
+	"crypto/mldsa"
 	"crypto/rand"
 	"testing"
 
@@ -56,19 +57,51 @@ func TestKeyBasics(t *testing.T) {
 	assert.NoError(err)
 	assert.True(pubP256.Equal(pubP256FromUncompBytes))
 
-	both := []PrivateKey{privP256, privK256}
-	for _, priv := range both {
+	// private key generation and byte serialization (ML-DSA)
+	var privMLDSAs []PrivateKey
+	for _, params := range []mldsa.Parameters{mldsa.MLDSA44(), mldsa.MLDSA65(), mldsa.MLDSA87()} {
+		privMLDSA, err := GeneratePrivateKeyMLDSA(params)
+		assert.NoError(err)
+		privMLDSAFromBytes, err := ParsePrivateBytesMLDSA(params, privMLDSA.Bytes())
+		assert.NoError(err)
+		assert.True(privMLDSA.Equal(privMLDSAFromBytes))
+		_, err = ParsePrivateMultibase(privMLDSA.Multibase())
+		assert.ErrorIs(err, ErrMLDSANotEnabled)
+		privMLDSAFromMB, err := ParsePrivateMultibaseWithMLDSA(privMLDSA.Multibase())
+		assert.NoError(err)
+		assert.True(privMLDSA.Equal(privMLDSAFromMB))
+		privMLDSAs = append(privMLDSAs, privMLDSA)
+	}
+
+	all := append([]PrivateKey{privP256, privK256}, privMLDSAs...)
+	for _, priv := range all {
 		pub, err := priv.PublicKey()
 		assert.NoError(err)
 
 		// public key encoding
 		pubDIDKeyString := pub.DIDKey()
-		pubDK, err := ParsePublicDIDKey(pubDIDKeyString)
+		pubMultibaseString := pub.Multibase()
+		if _, isMLDSA := pub.(*PublicKeyMLDSA); isMLDSA {
+			// ML-DSA is opt-in: the default parsers reject it
+			_, err = ParsePublicDIDKey(pubDIDKeyString)
+			assert.ErrorIs(err, ErrMLDSANotEnabled)
+			_, err = ParsePublicMultibase(pubMultibaseString)
+			assert.ErrorIs(err, ErrMLDSANotEnabled)
+		} else {
+			pubDK, err := ParsePublicDIDKey(pubDIDKeyString)
+			assert.NoError(err)
+			assert.True(pub.Equal(pubDK))
+
+			pubMB, err := ParsePublicMultibase(pubMultibaseString)
+			assert.NoError(err)
+			assert.True(pub.Equal(pubMB))
+		}
+
+		pubDK, err := ParsePublicDIDKeyWithMLDSA(pubDIDKeyString)
 		assert.NoError(err)
 		assert.True(pub.Equal(pubDK))
 
-		pubMultibaseString := pub.Multibase()
-		pubMB, err := ParsePublicMultibase(pubMultibaseString)
+		pubMB, err := ParsePublicMultibaseWithMLDSA(pubMultibaseString)
 		assert.NoError(err)
 		assert.True(pub.Equal(pubMB))
 
@@ -173,4 +206,22 @@ func TestParsePrivateMultibase(t *testing.T) {
 	_, ok = privK256FromMB.(*PrivateKeyK256)
 	assert.True(ok)
 	assert.Equal(privK256MB, privK256FromMB.Multibase())
+
+	// ML-DSA seeds from testdata/mldsa-fixtures.json, with mldsa-*-priv-seed multicodec prefixes
+	privMLDSAMBs := map[string]string{
+		"ML-DSA-44": "z4V7fS1a23ZQ883zBrb9BiWjzsqy1zMJSDUjGS6gM2EWpiNJ",
+		"ML-DSA-65": "z4WRkNVufcuJHkKxfs4KJCQ2qPstoVpUhXXAxXcvYzzAwDhY",
+		"ML-DSA-87": "z4XjqJzFKCFCTNbw9sXVQgHKfuupb1HexqZced9Akyjq3j2n",
+	}
+	for alg, privMB := range privMLDSAMBs {
+		_, err := ParsePrivateMultibase(privMB)
+		assert.ErrorIs(err, ErrMLDSANotEnabled)
+		privFromMB, err := ParsePrivateMultibaseWithMLDSA(privMB)
+		assert.NoError(err)
+		privMLDSA, ok := privFromMB.(*PrivateKeyMLDSA)
+		if assert.True(ok) {
+			assert.Equal(alg, privMLDSA.Parameters().String())
+		}
+		assert.Equal(privMB, privFromMB.Multibase())
+	}
 }
