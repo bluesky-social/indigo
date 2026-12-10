@@ -3,13 +3,11 @@ package mst
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
-	bf "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
-	blockstore "github.com/ipfs/go-ipfs-blockstore"
-	ipld "github.com/ipfs/go-ipld-format"
 	"github.com/multiformats/go-multihash"
 )
 
@@ -171,13 +169,13 @@ func (n *Node) ensureHeights() {
 	}
 }
 
-// Recursively encodes sub-tree, optionally writing to blockstore. Returns root CID.
+// Recursively encodes sub-tree, optionally writing to node storage ("blockstore"). Returns root CID.
 //
 // This method will not error if tree is partial.
 //
-// bs: is an optional blockstore; if it is nil, blocks will not be written.
-// onlyDirty: is an optional blockstore; if it is nil, blocks will not be written.
-func (n *Node) writeBlocks(ctx context.Context, bs blockstore.Blockstore, onlyDirty bool) (*cid.Cid, error) {
+// store: is an optional node writer ("blockstore"); if it is nil, blocks will not be written.
+// onlyDirty: only nodes which have been mutated (changed CID) will be written
+func (n *Node) writeBlocks(ctx context.Context, store BlockWriter, onlyDirty bool) (*cid.Cid, error) {
 	if n == nil || n.Stub {
 		return nil, fmt.Errorf("%w: nil tree node", ErrInvalidTree)
 	}
@@ -195,7 +193,7 @@ func (n *Node) writeBlocks(ctx context.Context, bs blockstore.Blockstore, onlyDi
 			continue
 		}
 		if e.Child != nil && (e.Dirty || e.Child.Dirty || !onlyDirty) {
-			cc, err := e.Child.writeBlocks(ctx, bs, onlyDirty)
+			cc, err := e.Child.writeBlocks(ctx, store, onlyDirty)
 			if err != nil {
 				return nil, err
 			}
@@ -214,25 +212,21 @@ func (n *Node) writeBlocks(ctx context.Context, bs blockstore.Blockstore, onlyDi
 	n.CID = c
 	n.Dirty = false
 
-	if bs != nil {
-		blk, err := bf.NewBlockWithCid(b, *c)
-		if err != nil {
-			return nil, err
-		}
-		if err := bs.Put(ctx, blk); err != nil {
+	if store != nil {
+		if err := store.Put(ctx, *c, b); err != nil {
 			return nil, err
 		}
 	}
 	return c, nil
 }
 
-func loadNodeFromStore(ctx context.Context, bs MSTBlockSource, ref cid.Cid) (*Node, error) {
-	block, err := bs.Get(ctx, ref)
+func loadNodeFromStore(ctx context.Context, store BlockReader, ref cid.Cid) (*Node, error) {
+	b, err := store.Get(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
 
-	nd, err := NodeDataFromCBOR(bytes.NewReader(block.RawData()))
+	nd, err := NodeDataFromCBOR(bytes.NewReader(b))
 	if err != nil {
 		return nil, err
 	}
@@ -244,8 +238,8 @@ func loadNodeFromStore(ctx context.Context, bs MSTBlockSource, ref cid.Cid) (*No
 
 	for i, e := range n.Entries {
 		if e.IsChild() {
-			child, err := loadNodeFromStore(ctx, bs, *e.ChildCID)
-			if err != nil && ipld.IsNotFound(err) {
+			child, err := loadNodeFromStore(ctx, store, *e.ChildCID)
+			if err != nil && errors.Is(err, ErrBlockNotFound) {
 				// allow "partial" trees
 				continue
 			}
