@@ -24,7 +24,7 @@ RUN npm ci
 RUN npm run build
 
 ### Run stage
-FROM alpine:3.24
+FROM alpine:3.25
 
 RUN apk add --no-cache --update dumb-init ca-certificates runit
 ENTRYPOINT ["dumb-init", "--"]
