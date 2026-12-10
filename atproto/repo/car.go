@@ -53,18 +53,18 @@ func LoadRepoFromCAR(ctx context.Context, r io.Reader) (*Commit, *Repo, error) {
 			return nil, nil, err
 		}
 
-		if err := bs.Put(ctx, blk); err != nil {
+		if err := bs.Put(ctx, blk.Cid(), blk.RawData()); err != nil {
 			return nil, nil, err
 		}
 	}
 
-	commitBlock, err := bs.Get(ctx, commitCID)
+	commitBytes, err := bs.Get(ctx, commitCID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("reading commit block from CAR file: %w", err)
 	}
 
 	var commit Commit
-	if err := commit.UnmarshalCBOR(bytes.NewReader(commitBlock.RawData())); err != nil {
+	if err := commit.UnmarshalCBOR(bytes.NewReader(commitBytes)); err != nil {
 		return nil, nil, fmt.Errorf("parsing commit block from CAR file: %w", err)
 	}
 	if err := commit.VerifyStructure(); err != nil {
