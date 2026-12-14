@@ -37,6 +37,8 @@ type FeedPost struct {
 	Tags []string `json:"tags,omitempty" cborgen:"tags,omitempty"`
 	// text: The primary post content. May be an empty string, if there are embeds.
 	Text string `json:"text" cborgen:"text"`
+	// topic: The author-selected topic of the post.
+	Topic *FeedPost_Topic `json:"topic,omitempty" cborgen:"topic,omitempty"`
 }
 
 type FeedPost_Embed struct {
@@ -240,4 +242,10 @@ type FeedPost_ReplyRef struct {
 type FeedPost_TextSlice struct {
 	End   int64 `json:"end" cborgen:"end"`
 	Start int64 `json:"start" cborgen:"start"`
+}
+
+// FeedPost_Topic is a "topic" in the app.bsky.feed.post schema.
+type FeedPost_Topic struct {
+	// value: The author-selected display value of the topic.
+	Value string `json:"value" cborgen:"value"`
 }

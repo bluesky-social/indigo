@@ -55,11 +55,29 @@
             "maxLength": 8,
             "items": { "type": "string", "maxLength": 640, "maxGraphemes": 64 }
           },
+          "topic": {
+            "type": "ref",
+            "ref": "#topic",
+            "description": "The author-selected topic of the post."
+          },
           "createdAt": {
             "type": "string",
             "format": "datetime",
             "description": "Client-declared timestamp when this post was originally created."
           }
+        }
+      }
+    },
+    "topic": {
+      "type": "object",
+      "required": ["value"],
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "maxGraphemes": 100,
+          "description": "The author-selected display value of the topic."
         }
       }
     },

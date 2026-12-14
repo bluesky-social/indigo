@@ -44,7 +44,7 @@ func main() {
 
 	if err := genCfg.WriteMapEncodersToFile("api/bsky/cbor_gen.go", "bsky",
 		bsky.FeedPost{}, bsky.FeedRepost{}, bsky.FeedPost_Entity{},
-		bsky.FeedPost_ReplyRef{}, bsky.FeedPost_TextSlice{}, bsky.EmbedImages{},
+		bsky.FeedPost_ReplyRef{}, bsky.FeedPost_TextSlice{}, bsky.FeedPost_Topic{}, bsky.EmbedImages{},
 		bsky.EmbedExternal{}, bsky.EmbedExternal_External{},
 		bsky.EmbedImages_Image{}, bsky.GraphFollow{}, bsky.ActorProfile{}, bsky.ActorLink{},
 		bsky.EmbedGallery{}, bsky.EmbedGallery_Image{},
