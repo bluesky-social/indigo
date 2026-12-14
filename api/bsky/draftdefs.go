@@ -111,6 +111,8 @@ type DraftDefs_DraftPost struct {
 	Labels *DraftDefs_DraftPost_Labels `json:"labels,omitempty" cborgen:"labels,omitempty"`
 	// text: The primary post content. It has a higher limit than post contents to allow storing a larger text that can later be refined into smaller posts.
 	Text string `json:"text" cborgen:"text"`
+	// topic: The author-selected topic of the post.
+	Topic *FeedPost_Topic `json:"topic,omitempty" cborgen:"topic,omitempty"`
 }
 
 // Self-label values for this post. Effectively content warnings.
