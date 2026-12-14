@@ -51,9 +51,10 @@ type FeedSearchPostsV2_Output struct {
 // since: Include posts indexed at or after this timestamp. Can be a datetime, or just an ISO date (YYYY-MM-DD).
 // sort: Ranking order for results. 'recent' sorts by recency; 'top' uses search ranking.
 // threadRootUri: Include only posts in the thread rooted at this post URI.
+// topics: Include posts whose declared topic matches any of these values.
 // until: Include posts indexed before this timestamp. Defaults to the current time. Can be a datetime, or just an ISO date (YYYY-MM-DD).
 // urls: Include posts that link to any of these URLs.
-func FeedSearchPostsV2(ctx context.Context, c lexutil.LexClient, allTime bool, authors []string, cursor string, domains []string, embeddedAtUris []string, excludeAuthors []string, excludeDomains []string, excludeEmbeddedAtUris []string, excludeHashtags []string, excludeLanguages []string, excludeMentions []string, excludeReplies bool, excludeUrls []string, following bool, hasMedia bool, hasVideo bool, hashtags []string, languages []string, limit int64, mentions []string, query string, queryLanguage string, repliesOnly bool, replyParentUri string, since string, sort string, threadRootUri string, until string, urls []string) (*FeedSearchPostsV2_Output, error) {
+func FeedSearchPostsV2(ctx context.Context, c lexutil.LexClient, allTime bool, authors []string, cursor string, domains []string, embeddedAtUris []string, excludeAuthors []string, excludeDomains []string, excludeEmbeddedAtUris []string, excludeHashtags []string, excludeLanguages []string, excludeMentions []string, excludeReplies bool, excludeUrls []string, following bool, hasMedia bool, hasVideo bool, hashtags []string, languages []string, limit int64, mentions []string, query string, queryLanguage string, repliesOnly bool, replyParentUri string, since string, sort string, threadRootUri string, topics []string, until string, urls []string) (*FeedSearchPostsV2_Output, error) {
 	var out FeedSearchPostsV2_Output
 
 	params := map[string]interface{}{}
@@ -137,6 +138,9 @@ func FeedSearchPostsV2(ctx context.Context, c lexutil.LexClient, allTime bool, a
 	}
 	if threadRootUri != "" {
 		params["threadRootUri"] = threadRootUri
+	}
+	if len(topics) != 0 {
+		params["topics"] = topics
 	}
 	if until != "" {
 		params["until"] = until
