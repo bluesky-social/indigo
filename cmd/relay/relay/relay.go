@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 
@@ -112,11 +113,17 @@ func (r *Relay) MigrateDatabase() error {
 	if err := r.db.AutoMigrate(models.DomainBan{}); err != nil {
 		return err
 	}
-	if err := r.db.AutoMigrate(models.Host{}); err != nil {
+	if err := r.db.AutoMigrate(models.Host{}, models.HostQuotaSample{}); err != nil {
 		return err
 	}
 	if err := r.db.AutoMigrate(models.Account{}); err != nil {
 		return err
+	}
+	// PostgreSQL operators build this index concurrently before rollout so startup never waits for it.
+	if r.db.Name() == "sqlite" {
+		if err := r.db.Exec("CREATE INDEX IF NOT EXISTS idx_account_host_id ON account (host_id)").Error; err != nil {
+			return fmt.Errorf("create SQLite account host index: %w", err)
+		}
 	}
 	if err := r.db.AutoMigrate(models.AccountRepo{}); err != nil {
 		return err
