@@ -132,3 +132,8 @@ func (k *PublicKeyK256) JWK() (*JWK, error) {
 	}
 	return &jwk, nil
 }
+
+// JWK serialization is not currently supported for ML-DSA keys, and always returns an error.
+func (k *PublicKeyMLDSA) JWK() (*JWK, error) {
+	return nil, fmt.Errorf("JWK serialization not supported for %s keys", k.Parameters())
+}
