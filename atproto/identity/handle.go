@@ -170,9 +170,7 @@ func (d *BaseDirectory) ResolveHandleWellKnown(ctx context.Context, handle synta
 		return "", fmt.Errorf("%w: HTTP well-known body too large for %s", ErrHandleResolutionFailed, handle)
 	}
 
-	// TODO: this could result in a truncated handle value with no error thrown (if Content-Length is not set).
-	// See: https://github.com/bluesky-social/indigo/issues/1460
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxHandleBodySize))
+	b, err := readAllLimited(resp.Body, maxHandleBodySize)
 	if err != nil {
 		return "", fmt.Errorf("%w: HTTP well-known body read for %s: %w", ErrHandleResolutionFailed, handle, err)
 	}
