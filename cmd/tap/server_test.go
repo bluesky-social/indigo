@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -57,6 +58,83 @@ func TestAddAndRemoveRepos(t *testing.T) {
 	// Verify count decreased
 	te.db.Model(&models.Repo{}).Count(&count)
 	assert.Equal(t, int64(2), count)
+}
+
+func TestAddReposInvalidDID(t *testing.T) {
+	te := newTestEnv(t, testEnvOpts{
+		outboxMode: OutboxModeFireAndForget,
+	})
+
+	for _, invalid := range []string{"alice.bsky.social", "", " did:example:padded", "not a did"} {
+		payload, err := json.Marshal(DidPayload{DIDs: []string{"did:example:valid", invalid}})
+		require.NoError(t, err)
+
+		resp, err := http.Post(te.baseURL()+"/repos/add", "application/json", bytes.NewReader(payload))
+		require.NoError(t, err)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "did=%q", invalid)
+	}
+
+	// Nothing is added when any DID in the request is invalid
+	var count int64
+	te.db.Model(&models.Repo{}).Count(&count)
+	assert.Equal(t, int64(0), count)
+}
+
+func TestAddReposEmpty(t *testing.T) {
+	te := newTestEnv(t, testEnvOpts{
+		outboxMode: OutboxModeFireAndForget,
+	})
+
+	for _, payload := range []string{`{"dids":[]}`, `{}`} {
+		resp, err := http.Post(te.baseURL()+"/repos/add", "application/json", strings.NewReader(payload))
+		require.NoError(t, err)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusOK, resp.StatusCode, "payload=%s", payload)
+	}
+
+	var count int64
+	te.db.Model(&models.Repo{}).Count(&count)
+	assert.Equal(t, int64(0), count)
+}
+
+func TestAddReposLargeBatch(t *testing.T) {
+	te := newTestEnv(t, testEnvOpts{
+		outboxMode: OutboxModeFireAndForget,
+	})
+
+	addRepos := func(dids []string) {
+		t.Helper()
+		payload, err := json.Marshal(DidPayload{DIDs: dids})
+		require.NoError(t, err)
+
+		resp, err := http.Post(te.baseURL()+"/repos/add", "application/json", bytes.NewReader(payload))
+		require.NoError(t, err)
+		resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+	}
+
+	// Large enough that a single INSERT would exceed SQLite's bound parameter limit
+	dids := make([]string, 5000)
+	for i := range dids {
+		dids[i] = fmt.Sprintf("did:example:bulk%05d", i)
+	}
+	addRepos(dids)
+
+	var count int64
+	te.db.Model(&models.Repo{}).Count(&count)
+	assert.Equal(t, int64(5000), count)
+
+	// Re-adding an overlapping set (spanning several batches) only inserts the new DIDs
+	more := make([]string, 0, 3000)
+	more = append(more, dids[2500:]...)
+	for i := range 500 {
+		more = append(more, fmt.Sprintf("did:example:extra%05d", i))
+	}
+	addRepos(more)
+
+	te.db.Model(&models.Repo{}).Count(&count)
+	assert.Equal(t, int64(5500), count)
 }
 
 func TestStatsRepoCount(t *testing.T) {
