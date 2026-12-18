@@ -50,7 +50,9 @@ func LoadRepoFromCAR(ctx context.Context, r io.Reader) (*Commit, *Repo, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		blk := cr.Data()
+		b := cr.Data()
+		blk := make([]byte, len(b))
+		copy(blk, b)
 
 		if err := validateCIDType(c); err != nil {
 			return nil, nil, err
