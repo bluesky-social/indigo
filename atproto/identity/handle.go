@@ -145,6 +145,10 @@ func (d *BaseDirectory) ResolveHandleWellKnown(ctx context.Context, handle synta
 		req.Header.Set("User-Agent", d.UserAgent)
 	}
 
+	if d.HTTPClient == nil {
+		return "", fmt.Errorf("nil HTTPClient")
+	}
+
 	resp, err := d.HTTPClient.Do(req)
 	if err != nil {
 		// check for NXDOMAIN
