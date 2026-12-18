@@ -13,6 +13,8 @@ import (
 // Syntax specification: https://atproto.com/specs/did
 type DID string
 
+var didMethodChars = newCharset(asciiLower)
+var didIdentChars = newCharset(asciiLower, asciiUpper, asciiDigit, "._:%-")
 var didRegex = regexp.MustCompile(`^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$`)
 
 func isASCIIAlphaNum(c rune) bool {
@@ -23,29 +25,40 @@ func isASCIIAlphaNum(c rune) bool {
 }
 
 func ParseDID(raw string) (DID, error) {
-	// fast-path for did:plc, avoiding regex
-	if len(raw) == 32 && strings.HasPrefix(raw, "did:plc:") {
-		// NOTE: this doesn't really check base32, just broader alphanumberic. might pass invalid PLC DIDs, but they still have overall valid DID syntax
-		isPlc := true
-		for _, c := range raw[8:32] {
-			if !isASCIIAlphaNum(c) {
-				isPlc = false
-				break
-			}
-		}
-		if isPlc {
-			return DID(raw), nil
-		}
-	}
+
 	if raw == "" {
 		return "", errors.New("expected DID, got empty string")
 	}
 	if len(raw) > 2*1024 {
 		return "", errors.New("DID is too long (2048 chars max)")
 	}
-	if !didRegex.MatchString(raw) {
-		return "", errors.New("DID syntax didn't validate via regex")
+
+	rest, ok := strings.CutPrefix(raw, "did:")
+	if !ok {
+		return "", errors.New("DID prefix did not match 'did:'")
 	}
+
+	method, ident, ok := strings.Cut(rest, ":")
+	if len(method) == 0 {
+		return "", errors.New("DID method empty")
+	}
+	if !didMethodChars.matches(method) {
+		return "", errors.New("DID method did not match allowed characters")
+	}
+	if !ok {
+		return "", errors.New("DID missing identifier part")
+	}
+
+	if len(ident) == 0 {
+		return "", errors.New("DID identifier empty")
+	}
+	if !didIdentChars.matches(ident) {
+		return "", errors.New("DID identifier did not match allowed characters")
+	}
+	if ident[len(ident)-1] == ':' || ident[len(ident)-1] == '%' {
+		return "", errors.New("DID identifier ended with forbidden character")
+	}
+
 	return DID(raw), nil
 }
 

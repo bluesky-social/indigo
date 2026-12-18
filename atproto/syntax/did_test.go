@@ -70,6 +70,7 @@ func TestDIDNoPanic(t *testing.T) {
 
 func BenchmarkParseDID(b *testing.B) {
 	val := "did:plc:kkwbptoqrj4yu7hgoey6onam"
+	//val := "did:example:123456789abcDEFghi"
 
 	b.ReportAllocs()
 	for range b.N {
