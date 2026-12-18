@@ -98,3 +98,27 @@ func TestSpaceRefNoPanic(t *testing.T) {
 		_ = bad.String()
 	}
 }
+
+func BenchmarkParseSpaceRef(b *testing.B) {
+	val := "at:space/did:plc:735r43lcgemuv2woqpvx3lso/dev.atbin.space/one"
+
+	b.ReportAllocs()
+	for range b.N {
+		_, err := ParseSpaceRef(val)
+		if err != nil {
+			b.Fail()
+		}
+	}
+}
+
+func FuzzParseSpaceRef(f *testing.F) {
+
+	f.Add("at:space/did:plc:735r43lcgemuv2woqpvx3lso/dev.atbin.space/one")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		out, _ := ParseSpaceRef(s)
+		_ = out.SpaceAuthority()
+		_ = out.SpaceType()
+		_ = out.SpaceKey()
+	})
+}

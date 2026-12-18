@@ -78,3 +78,24 @@ func TestHandleInterfaces(t *testing.T) {
 	var _ encoding.TextMarshaler = h
 	var _ encoding.TextUnmarshaler = &h
 }
+
+func BenchmarkParseHandle(b *testing.B) {
+	val := "handle.atbin.dev"
+
+	b.ReportAllocs()
+	for range b.N {
+		_, err := ParseHandle(val)
+		if err != nil {
+			b.Fail()
+		}
+	}
+}
+
+func FuzzParseHandle(f *testing.F) {
+
+	f.Add("handle.atbin.dev")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		_, _ = ParseHandle(s)
+	})
+}

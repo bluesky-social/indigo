@@ -55,3 +55,24 @@ func TestRecordKeyNoPanic(t *testing.T) {
 		_ = bad.String()
 	}
 }
+
+func BenchmarkParseRecordKey(b *testing.B) {
+	val := "3n47t2m4k3g22"
+
+	b.ReportAllocs()
+	for range b.N {
+		_, err := ParseRecordKey(val)
+		if err != nil {
+			b.Fail()
+		}
+	}
+}
+
+func FuzzParseRecordKey(f *testing.F) {
+
+	f.Add("3n47t2m4k3g22")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		_, _ = ParseRecordKey(s)
+	})
+}

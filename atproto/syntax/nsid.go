@@ -22,10 +22,69 @@ func ParseNSID(raw string) (NSID, error) {
 	if len(raw) > 317 {
 		return "", errors.New("NSID is too long (317 chars max)")
 	}
-	if !nsidRegex.MatchString(raw) {
-		return "", errors.New("NSID syntax didn't validate via regex")
+
+	tld, rest, ok := strings.Cut(raw, ".")
+	if !isValidDomainPart(tld) {
+		return "", errors.New("NSID domain syntax not valid")
+	}
+	if digitChars.matches(tld[0:1]) {
+		return "", errors.New("NSID domain syntax not valid")
+	}
+	if !ok {
+		return "", errors.New("NSID has too few segments")
+	}
+	part, rest, ok := strings.Cut(rest, ".")
+	if !isValidDomainPart(part) {
+		return "", errors.New("NSID domain syntax not valid")
+	}
+	if !ok {
+		return "", errors.New("NSID has too few segments")
+	}
+
+	for {
+		part, rest, ok = strings.Cut(rest, ".")
+		if ok {
+			if !isValidDomainPart(part) {
+				return "", errors.New("NSID domain syntax not valid")
+			}
+		} else {
+			if !isValidNSIDName(part) {
+				return "", errors.New("NSID name syntax not valid")
+			}
+			break
+		}
 	}
 	return NSID(raw), nil
+}
+
+var digitChars = newCharset(asciiDigit)
+var dnsPartChars = newCharset(asciiLower, asciiUpper, asciiDigit, "-")
+var nsidNameChars = newCharset(asciiLower, asciiUpper, asciiDigit)
+
+func isValidDomainPart(raw string) bool {
+	if raw == "" || len(raw) > 63 {
+		return false
+	}
+	if raw[0] == '-' || raw[len(raw)-1] == '-' {
+		return false
+	}
+	if !dnsPartChars.matches(raw) {
+		return false
+	}
+	return true
+}
+
+func isValidNSIDName(raw string) bool {
+	if raw == "" || len(raw) > 63 {
+		return false
+	}
+	if digitChars.matches(raw[0:1]) {
+		return false
+	}
+	if !nsidNameChars.matches(raw) {
+		return false
+	}
+	return true
 }
 
 // Authority domain name, in regular DNS order, not reversed order, normalized to lower-case.

@@ -24,24 +24,40 @@ func ParseSpaceRef(raw string) (SpaceRef, error) {
 	if len(raw) > 8192 {
 		return "", errors.New("Space ref is too long (8192 chars max)")
 	}
-	parts := spacerefRegex.FindStringSubmatch(raw)
-	if parts == nil || parts[0] == "" {
-		return "", errors.New("Space ref syntax didn't validate via regex")
+
+	rest, ok := strings.CutPrefix(raw, "at:space/")
+	if !ok {
+		return "", errors.New("Space Ref prefix did not match 'at:space/'")
 	}
-	// verify authority as a DID
-	_, err := ParseDID(parts[1])
+	authority, rest, ok := strings.Cut(rest, "/")
+	_, err := ParseDID(authority)
 	if err != nil {
-		return "", fmt.Errorf("Space ref authority section not a valid DID: %s", parts[1])
+		return "", fmt.Errorf("Space Ref authority section not a DID: %s", authority)
 	}
-	_, err = ParseNSID(parts[2])
+	if !ok {
+		return "", errors.New("Space Ref missing parts")
+	}
+
+	stype, rest, ok := strings.Cut(rest, "/")
+	_, err = ParseNSID(stype)
 	if err != nil {
-		return "", fmt.Errorf("Space ref second path segment not an NSID: %s", parts[2])
+		return "", fmt.Errorf("Space Ref space-type not a valid NSID: %s", stype)
 	}
-	_, err = ParseRecordKey(parts[3])
+	if !ok {
+		return "", errors.New("Space Ref missing parts")
+	}
+
+	skey, rest, ok := strings.Cut(rest, "/")
+	_, err = ParseRecordKey(skey)
 	if err != nil {
-		return "", fmt.Errorf("Space ref third path segment not a space key (RecordKey): %s", parts[3])
+		return "", fmt.Errorf("Space Ref space-key not valid: %s", skey)
 	}
-	return SpaceRef(raw), nil
+	if !ok {
+		// space-ref size
+		return SpaceRef(raw), nil
+	}
+
+	return "", fmt.Errorf("Space Ref has too many path segments")
 }
 
 // Every valid SpaceRef has a valid DID in the authority position.

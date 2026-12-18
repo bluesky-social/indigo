@@ -48,3 +48,24 @@ func TestInteropCIDsInvalid(t *testing.T) {
 	}
 	assert.NoError(scanner.Err())
 }
+
+func BenchmarkParseCID(b *testing.B) {
+	val := "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi"
+
+	b.ReportAllocs()
+	for range b.N {
+		_, err := ParseCID(val)
+		if err != nil {
+			b.Fail()
+		}
+	}
+}
+
+func FuzzParseCID(f *testing.F) {
+
+	f.Add("bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		_, _ = ParseCID(s)
+	})
+}
