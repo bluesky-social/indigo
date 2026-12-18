@@ -105,6 +105,10 @@ func (d *BaseDirectory) resolveDIDWeb(ctx context.Context, did syntax.DID) ([]by
 		req.Header.Set("User-Agent", d.UserAgent)
 	}
 
+	if d.HTTPClient == nil {
+		return "", fmt.Errorf("nil HTTPClient")
+	}
+
 	resp, err := d.HTTPClient.Do(req)
 
 	// look for NXDOMAIN
@@ -162,8 +166,11 @@ func (d *BaseDirectory) resolveDIDPLC(ctx context.Context, did syntax.DID) ([]by
 	}
 
 	c := d.PLCClient
+	if c == nil && d.HTTPClient != nil {
+		c = d.HTTPClient
+	}
 	if c == nil {
-		c = &d.HTTPClient
+		return nil, fmt.Errorf("no PLC or HTTP client configured")
 	}
 
 	resp, err := c.Do(req)
