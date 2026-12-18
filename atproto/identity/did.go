@@ -132,9 +132,7 @@ func (d *BaseDirectory) resolveDIDWeb(ctx context.Context, did syntax.DID) ([]by
 		return nil, fmt.Errorf("%w: did:web body too large for %s", ErrDIDResolutionFailed, did)
 	}
 
-	// TODO: this could result in a truncated handle value with no error thrown (if Content-Length is not set).
-	// See: https://github.com/bluesky-social/indigo/issues/1460
-	return io.ReadAll(io.LimitReader(resp.Body, maxDIDBodySize))
+	return readAllLimited(resp.Body, maxDIDBodySize)
 }
 
 func (d *BaseDirectory) resolveDIDPLC(ctx context.Context, did syntax.DID) ([]byte, error) {
@@ -180,5 +178,5 @@ func (d *BaseDirectory) resolveDIDPLC(ctx context.Context, did syntax.DID) ([]by
 		return nil, fmt.Errorf("%w: PLC directory status %d", ErrDIDResolutionFailed, resp.StatusCode)
 	}
 
-	return io.ReadAll(resp.Body)
+	return readAllLimited(resp.Body, maxDIDBodySize)
 }
