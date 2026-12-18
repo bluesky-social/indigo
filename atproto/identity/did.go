@@ -134,7 +134,7 @@ func (d *BaseDirectory) resolveDIDWeb(ctx context.Context, did syntax.DID) ([]by
 
 	b, err := readAllLimited(resp.Body, maxDIDBodySize)
 	if err != nil {
-		return nil, fmt.Errorf("%w: did:web body too large for %s", ErrDIDResolutionFailed, did)
+		return nil, fmt.Errorf("%w: did:web body read for %s: %w", ErrDIDResolutionFailed, did, err)
 	}
 	return b, nil
 }
@@ -184,7 +184,7 @@ func (d *BaseDirectory) resolveDIDPLC(ctx context.Context, did syntax.DID) ([]by
 
 	b, err := readAllLimited(resp.Body, maxDIDBodySize)
 	if err != nil {
-		return nil, fmt.Errorf("%w: did:plc body too large for %s", ErrDIDResolutionFailed, did)
+		return nil, fmt.Errorf("%w: did:plc body read for %s: %w", ErrDIDResolutionFailed, did, err)
 	}
 	return b, nil
 }
