@@ -1,8 +1,8 @@
 package identity
 
 import (
-	"io"
 	"fmt"
+	"io"
 )
 
 // helper to avoid truncated bodies with `io.LimitReader`. does not drain the remaining bytes (could be an adversarial unbounded body)
