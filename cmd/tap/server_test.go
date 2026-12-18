@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -129,4 +130,119 @@ func TestStatsResyncBuffer(t *testing.T) {
 	var body map[string]int64
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 	assert.Equal(t, int64(2), body["resync_buffer"])
+}
+
+func listRepos(t *testing.T, te *testEnv, query string) ListReposResp {
+	t.Helper()
+
+	resp, err := http.Get(te.baseURL() + "/repos/list" + query)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	var body ListReposResp
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	return body
+}
+
+func TestListRepos(t *testing.T) {
+	te := newTestEnv(t, testEnvOpts{
+		outboxMode: OutboxModeFireAndForget,
+	})
+
+	// Insert out of order; results should come back sorted by DID
+	te.db.Create(&models.Repo{Did: "did:example:list3", State: models.RepoStatePending})
+	te.db.Create(&models.Repo{Did: "did:example:list1", State: models.RepoStateActive, Handle: "one.example.com", Rev: "3kb3fge5lm32x"})
+	te.db.Create(&models.Repo{Did: "did:example:list5", State: models.RepoStateError, ErrorMsg: "failed to resolve DID", RetryCount: 2})
+	te.db.Create(&models.Repo{Did: "did:example:list2", State: models.RepoStateDesynchronized})
+	te.db.Create(&models.Repo{Did: "did:example:list4", State: models.RepoStateActive})
+
+	// Default limit returns everything, without a cursor
+	body := listRepos(t, te, "")
+	require.Len(t, body.Repos, 5)
+	assert.Empty(t, body.Cursor)
+	assert.Equal(t, ListReposEntry{
+		Did:    "did:example:list1",
+		Handle: "one.example.com",
+		State:  models.RepoStateActive,
+		Rev:    "3kb3fge5lm32x",
+	}, body.Repos[0])
+	assert.Equal(t, ListReposEntry{
+		Did:     "did:example:list5",
+		State:   models.RepoStateError,
+		Error:   "failed to resolve DID",
+		Retries: 2,
+	}, body.Repos[4])
+
+	// Page through with a small limit, following the cursor
+	var dids []string
+	cursor := ""
+	pages := 0
+	for {
+		query := "?limit=2"
+		if cursor != "" {
+			query += "&cursor=" + url.QueryEscape(cursor)
+		}
+		page := listRepos(t, te, query)
+		pages++
+		assert.LessOrEqual(t, len(page.Repos), 2)
+		for _, repo := range page.Repos {
+			dids = append(dids, repo.Did)
+		}
+		if page.Cursor == "" {
+			break
+		}
+		cursor = page.Cursor
+		require.Less(t, pages, 10, "pagination did not terminate")
+	}
+	assert.Equal(t, 3, pages)
+	assert.Equal(t, []string{
+		"did:example:list1",
+		"did:example:list2",
+		"did:example:list3",
+		"did:example:list4",
+		"did:example:list5",
+	}, dids)
+
+	// The maximum limit is accepted
+	assert.Len(t, listRepos(t, te, "?limit=1000").Repos, 5)
+
+	// When the page size divides the total evenly, the final full page still
+	// returns a cursor, and the following page is empty
+	page := listRepos(t, te, "?limit=5")
+	assert.Len(t, page.Repos, 5)
+	assert.Equal(t, "did:example:list5", page.Cursor)
+	page = listRepos(t, te, "?limit=5&cursor="+url.QueryEscape(page.Cursor))
+	assert.Empty(t, page.Repos)
+	assert.Empty(t, page.Cursor)
+}
+
+func TestListReposEmpty(t *testing.T) {
+	te := newTestEnv(t, testEnvOpts{
+		outboxMode: OutboxModeFireAndForget,
+	})
+
+	resp, err := http.Get(te.baseURL() + "/repos/list")
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	// An empty result should be an empty JSON array, not null
+	var body map[string]json.RawMessage
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	assert.JSONEq(t, `[]`, string(body["repos"]))
+	assert.NotContains(t, body, "cursor")
+}
+
+func TestListReposInvalidLimit(t *testing.T) {
+	te := newTestEnv(t, testEnvOpts{
+		outboxMode: OutboxModeFireAndForget,
+	})
+
+	for _, limit := range []string{"0", "-1", "1001", "abc"} {
+		resp, err := http.Get(te.baseURL() + "/repos/list?limit=" + limit)
+		require.NoError(t, err)
+		resp.Body.Close()
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "limit=%s", limit)
+	}
 }
