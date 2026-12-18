@@ -48,6 +48,8 @@ func TestAdminRoutesRequireAdminAuth(t *testing.T) {
 		body   string
 	}{
 		{method: http.MethodGet, path: "/admin/pds/list"},
+		{method: http.MethodGet, path: "/admin/pds/detail?host=pds.example.com"},
+		{method: http.MethodGet, path: "/admin/pds/inviteCodes?host=pds.example.com"},
 		{method: http.MethodPost, path: "/admin/pds/changeLimits", body: `{}`},
 		{method: http.MethodPost, path: "/admin/alerts/accountLimitSent", body: `{}`},
 	}

@@ -3,9 +3,11 @@ import {
   NavLink,
   RouterProvider,
   createBrowserRouter,
+  useLocation,
   useNavigate,
 } from "react-router-dom";
 import Dash from "./components/Dash/Dash";
+import HostDetail from "./components/Dash/HostDetail";
 import { Disclosure } from "@headlessui/react";
 import { Bars3Icon, XMarkIcon } from "@heroicons/react/24/outline";
 import Login from "./components/Login/Login";
@@ -23,14 +25,16 @@ function classNames(...classes: string[]) {
 // Redirect to /login if not authenticated
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const hasToken = Boolean(localStorage.getItem("admin_route_token"));
 
   useEffect(() => {
-    if (!localStorage.getItem("admin_route_token")) {
-      navigate("/login");
+    if (!hasToken) {
+      navigate("/login", { replace: true, state: { returnTo: pathname } });
     }
-  }, []);
+  }, [hasToken, navigate, pathname]);
 
-  return children;
+  return hasToken ? children : null;
 }
 
 interface Route {
@@ -150,9 +154,23 @@ const routes: Route[] = [
   },
 ];
 
-const router = createBrowserRouter(routes, {
-  basename: "/dash",
-});
+const router = createBrowserRouter(
+  [
+    ...routes,
+    {
+      path: "/pds/:hostname",
+      element: (
+        <RequireAuth>
+          <Nav />
+          <main className="mx-auto max-w-7xl px-2 py-6 sm:px-6 lg:px-8">
+            <HostDetail />
+          </main>
+        </RequireAuth>
+      ),
+    },
+  ],
+  { basename: "/dash" },
+);
 
 function Nav() {
   const isAuthed = !!localStorage.getItem("admin_route_token");

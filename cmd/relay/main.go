@@ -182,7 +182,7 @@ func run(args []string) error {
 				&cli.StringFlag{
 					Name:    "account-limit-alert-dashboard-url",
 					Sources: cli.EnvVars("RELAY_ACCOUNT_LIMIT_ALERT_DASHBOARD_URL", "RELAY_ALERT_DASHBOARD_URL"),
-					Usage:   "optional absolute URL to include as a relay dashboard button in account-limit alerts",
+					Usage:   "optional absolute dashboard URL used to link to host detail pages in account-limit alerts",
 				},
 				&cli.StringFlag{
 					Name:    "slack-alert-channel",
@@ -277,7 +277,7 @@ func safeDatabaseURLForLog(dburl string) string {
 	return u.String()
 }
 
-func configureAccountLimitAlertMonitor(cmd *cli.Command, logger *slog.Logger, r *relay.Relay, sentCallback func(context.Context, AccountLimitAlertSentState)) (*AccountLimitAlertMonitor, error) {
+func configureAccountLimitAlertMonitor(cmd *cli.Command, logger *slog.Logger, svc *Service, sentCallback func(context.Context, AccountLimitAlertSentState)) (*AccountLimitAlertMonitor, error) {
 	slackToken := strings.TrimSpace(cmd.String("slack-alert-token"))
 	slackChannel := strings.TrimSpace(cmd.String("slack-alert-channel"))
 	if slackToken == "" && slackChannel == "" {
@@ -298,8 +298,9 @@ func configureAccountLimitAlertMonitor(cmd *cli.Command, logger *slog.Logger, r 
 	config.Environment = cmd.String("env")
 	config.DashboardURL = strings.TrimSpace(cmd.String("account-limit-alert-dashboard-url"))
 	config.SentCallback = sentCallback
+	config.Recommend = svc.recommendAlertHost
 
-	monitor, err := NewAccountLimitAlertMonitor(logger, r, alerter, config)
+	monitor, err := NewAccountLimitAlertMonitor(logger, svc.relay, alerter, config)
 	if err != nil {
 		return nil, err
 	}
@@ -389,7 +390,7 @@ func runRelay(ctx context.Context, cmd *cli.Command) error {
 	}
 	persister.SetUidSource(r)
 
-	alertMonitor, err := configureAccountLimitAlertMonitor(cmd, logger, r, func(ctx context.Context, state AccountLimitAlertSentState) {
+	alertMonitor, err := configureAccountLimitAlertMonitor(cmd, logger, svc, func(ctx context.Context, state AccountLimitAlertSentState) {
 		go svc.ForwardSiblingAccountLimitAlertSent(ctx, state)
 	})
 	if err != nil {
@@ -442,6 +443,14 @@ func runRelay(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
+	samplingCtx, cancelSampling := context.WithCancel(ctx)
+	samplingDone := make(chan struct{})
+	go func() {
+		defer close(samplingDone)
+		svc.sampleHostQuotas(samplingCtx)
+	}()
+	defer cancelSampling()
+
 	svcErr := make(chan error, 1)
 	go func() {
 		err := svc.StartAPI(cmd.String("bind"))
@@ -452,21 +461,17 @@ func runRelay(ctx context.Context, cmd *cli.Command) error {
 	select {
 	case <-signals:
 		logger.Info("received shutdown signal")
-		stopAlerts()
-		errs := svc.Shutdown()
-		for err := range errs {
-			logger.Error("error during shutdown", "err", err)
-		}
 	case err := <-svcErr:
 		if err != nil {
 			logger.Error("error during startup", "err", err)
 		}
-		logger.Info("shutting down")
-		stopAlerts()
-		errs := svc.Shutdown()
-		for err := range errs {
-			logger.Error("error during shutdown", "err", err)
-		}
+	}
+	logger.Info("shutting down")
+	cancelSampling()
+	<-samplingDone
+	stopAlerts()
+	for _, err := range svc.Shutdown() {
+		logger.Error("error during shutdown", "err", err)
 	}
 
 	logger.Info("shutdown complete")

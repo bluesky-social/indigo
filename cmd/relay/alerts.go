@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bluesky-social/indigo/cmd/relay/relay"
 	"github.com/bluesky-social/indigo/cmd/relay/relay/models"
@@ -31,28 +33,16 @@ const (
 )
 
 type AlertMessage struct {
-	Title    string
-	Text     string
-	Severity AlertSeverity
-	Fields   []AlertField
-	Actions  []AlertAction
+	Cards []quotaAlertCard
 }
 
-type AlertSeverity string
-
-const (
-	AlertSeverityWarning  = AlertSeverity("warning")
-	AlertSeverityRecovery = AlertSeverity("recovery")
-)
-
-type AlertField struct {
-	Title string
-	Value string
-}
-
-type AlertAction struct {
-	Text string
-	URL  string
+type quotaAlertCard struct {
+	Usage          relay.HostAccountLimitUsage
+	Threshold      float64
+	Environment    string
+	Link           string
+	Recovered      bool
+	Recommendation quotaRecommendation
 }
 
 type Alerter interface {
@@ -124,6 +114,7 @@ type AccountLimitAlertMonitorConfig struct {
 	DashboardURL    string
 	HostsPerMessage int
 	SentCallback    func(context.Context, AccountLimitAlertSentState)
+	Recommend       func(context.Context, relay.HostAccountLimitUsage) quotaRecommendation
 }
 
 func DefaultAccountLimitAlertMonitorConfig() AccountLimitAlertMonitorConfig {
@@ -258,31 +249,59 @@ func (m *AccountLimitAlertMonitor) Check(ctx context.Context) error {
 		m.forwardAccountLimitAlertSent(ctx, accountLimitAlertSentState(AccountLimitAlertKindRecovery, usage, usage.AlertSentAt))
 	}
 
-	for _, batch := range accountLimitAlertBatches(m.config, claims.Warnings) {
-		if err := m.alerter.SendAlert(ctx, formatAccountLimitAlert(m.config, batch)); err != nil {
-			return err
-		}
-		for _, usage := range batch {
-			m.forwardAccountLimitAlertSent(ctx, accountLimitAlertSentState(AccountLimitAlertKindWarning, usage, usage.AlertSentAt))
+	hostsPerMessage := min(m.config.HostsPerMessage, accountLimitAlertHostsPerMessage)
+	for offset := 0; offset < len(claims.Warnings); offset += hostsPerMessage {
+		end := min(offset+hostsPerMessage, len(claims.Warnings))
+		msg := formatAccountLimitAlert(m.config, claims.Warnings[offset:end])
+		m.addRecommendations(ctx, msg.Cards)
+		for _, batch := range slackQuotaCardBatches(msg.Cards) {
+			if err := m.alerter.SendAlert(ctx, AlertMessage{Cards: batch}); err != nil {
+				return err
+			}
+			for _, card := range batch {
+				usage := card.Usage
+				m.forwardAccountLimitAlertSent(ctx, accountLimitAlertSentState(AccountLimitAlertKindWarning, usage, usage.AlertSentAt))
+			}
 		}
 	}
 	return nil
 }
 
-func accountLimitAlertBatches(config AccountLimitAlertMonitorConfig, usages []relay.HostAccountLimitUsage) [][]relay.HostAccountLimitUsage {
-	batches := make([][]relay.HostAccountLimitUsage, 0)
-	for _, usage := range usages {
-		if len(batches) == 0 {
-			batches = append(batches, []relay.HostAccountLimitUsage{usage})
-			continue
+func (m *AccountLimitAlertMonitor) addRecommendations(ctx context.Context, cards []quotaAlertCard) {
+	if m.config.Recommend == nil {
+		return
+	}
+	// Missing signals should not delay quota notifications indefinitely.
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	workers := min(4, len(cards))
+	var wg sync.WaitGroup
+	for offset := range workers {
+		wg.Go(func() {
+			for i := offset; i < len(cards) && ctx.Err() == nil; i += workers {
+				cards[i].Recommendation = m.config.Recommend(ctx, cards[i].Usage)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func slackQuotaCardBatches(cards []quotaAlertCard) [][]quotaAlertCard {
+	var batches [][]quotaAlertCard
+	var start, size int
+	for i, card := range cards {
+		length := utf8.RuneCountInString(slackQuotaCardText(card))
+		if i > start && size+2+length > accountLimitAlertMaxTextChars {
+			batches = append(batches, cards[start:i])
+			start, size = i, 0
 		}
-		last := batches[len(batches)-1]
-		candidate := append(append([]relay.HostAccountLimitUsage{}, last...), usage)
-		if len(last) >= config.HostsPerMessage || len([]rune(formatAccountLimitAlert(config, candidate).Text)) > accountLimitAlertMaxTextChars {
-			batches = append(batches, []relay.HostAccountLimitUsage{usage})
-			continue
+		if i > start {
+			size += 2 // Cards are separated by a blank line in fallback text.
 		}
-		batches[len(batches)-1] = candidate
+		size += length
+	}
+	if start < len(cards) {
+		batches = append(batches, cards[start:])
 	}
 	return batches
 }
@@ -311,74 +330,34 @@ func (s *Service) handleAdminRecordAccountLimitAlertSent(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"success": "true"})
 }
 
+func hostReviewURL(dashboardURL, hostname string) string {
+	u, err := url.Parse(strings.TrimSpace(dashboardURL))
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	if u.Path == "" || u.Path == "/" {
+		u.Path = "/dash"
+	}
+	u.Fragment = ""
+	return u.JoinPath("pds", url.PathEscape(hostname)).String()
+}
+
 func formatAccountLimitRecoveryAlert(config AccountLimitAlertMonitorConfig, usage relay.HostAccountLimitUsage) AlertMessage {
-	env := strings.TrimSpace(config.Environment)
-	title := "PDS repo limit recovered"
-	if env != "" {
-		title = fmt.Sprintf("%s in %s", title, env)
-	}
-	msg := AlertMessage{
-		Title:    title,
-		Severity: AlertSeverityRecovery,
-		Text: fmt.Sprintf(
-			"`%s` is no longer above the %.1f%% repo-limit alert threshold.",
-			usage.Hostname,
-			config.Threshold*100,
-		),
-		Fields: []AlertField{
-			{Title: "Last alert state", Value: fmt.Sprintf("%.1f%% used", usage.Usage*100)},
-			{Title: "Last repo count", Value: fmt.Sprintf("%d / %d", usage.AccountCount, usage.AccountLimit)},
-			{Title: "Threshold", Value: fmt.Sprintf("%.1f%%", config.Threshold*100)},
-		},
-	}
-	if env != "" {
-		msg.Fields = append(msg.Fields, AlertField{Title: "Environment", Value: env})
-	}
-	if strings.TrimSpace(config.DashboardURL) != "" {
-		msg.Actions = append(msg.Actions, AlertAction{Text: "Open relay dashboard", URL: strings.TrimSpace(config.DashboardURL)})
-	}
-	return msg
+	return AlertMessage{Cards: []quotaAlertCard{{
+		Usage: usage, Threshold: config.Threshold, Environment: strings.TrimSpace(config.Environment),
+		Link: hostReviewURL(config.DashboardURL, usage.Hostname), Recovered: true,
+	}}}
 }
 
 func formatAccountLimitAlert(config AccountLimitAlertMonitorConfig, usages []relay.HostAccountLimitUsage) AlertMessage {
-	env := strings.TrimSpace(config.Environment)
-	title := "PDS repo limit warning"
-	if env != "" {
-		title = fmt.Sprintf("%s in %s", title, env)
-	}
-
-	lines := make([]string, 0, len(usages)+1)
-	lines = append(lines, fmt.Sprintf("%d PDS host(s) are above the %.1f%% repo-limit alert threshold.", len(usages), config.Threshold*100))
-	highestUsage := float64(0)
+	cards := make([]quotaAlertCard, 0, len(usages))
 	for _, usage := range usages {
-		if usage.Usage > highestUsage {
-			highestUsage = usage.Usage
-		}
-		lines = append(lines, fmt.Sprintf(
-			"- `%s`: *%.1f%%* used (`%d / %d` repos)",
-			usage.Hostname,
-			usage.Usage*100,
-			usage.AccountCount,
-			usage.AccountLimit,
-		))
+		cards = append(cards, quotaAlertCard{
+			Usage: usage, Threshold: config.Threshold, Environment: strings.TrimSpace(config.Environment),
+			Link: hostReviewURL(config.DashboardURL, usage.Hostname), Recommendation: unavailableRecommendation(),
+		})
 	}
-	msg := AlertMessage{
-		Title:    title,
-		Severity: AlertSeverityWarning,
-		Text:     strings.Join(lines, "\n"),
-		Fields: []AlertField{
-			{Title: "Threshold", Value: fmt.Sprintf("%.1f%%", config.Threshold*100)},
-			{Title: "Hosts", Value: fmt.Sprintf("%d", len(usages))},
-			{Title: "Highest usage", Value: fmt.Sprintf("%.1f%%", highestUsage*100)},
-		},
-	}
-	if env != "" {
-		msg.Fields = append(msg.Fields, AlertField{Title: "Environment", Value: env})
-	}
-	if strings.TrimSpace(config.DashboardURL) != "" {
-		msg.Actions = append(msg.Actions, AlertAction{Text: "Open relay dashboard", URL: strings.TrimSpace(config.DashboardURL)})
-	}
-	return msg
+	return AlertMessage{Cards: cards}
 }
 
 type SlackAlerter struct {
@@ -389,34 +368,13 @@ type SlackAlerter struct {
 }
 
 type slackText struct {
-	Type  string `json:"type"`
-	Text  string `json:"text"`
-	Emoji bool   `json:"emoji,omitempty"`
-}
-
-type slackBlock struct {
-	Type     string      `json:"type"`
-	Text     *slackText  `json:"text,omitempty"`
-	Fields   []slackText `json:"fields,omitempty"`
-	Elements []any       `json:"elements,omitempty"`
-}
-
-type slackElement struct {
-	Type     string    `json:"type"`
-	Text     slackText `json:"text"`
-	URL      string    `json:"url,omitempty"`
-	Style    string    `json:"style,omitempty"`
-	ActionID string    `json:"action_id,omitempty"`
-}
-
-type slackContextElement struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
 }
 
-type slackAttachment struct {
-	Color  string       `json:"color"`
-	Blocks []slackBlock `json:"blocks"`
+type slackBlock struct {
+	Type string    `json:"type"`
+	Text slackText `json:"text"`
 }
 
 func NewSlackAlerter(token, channel string) (*SlackAlerter, error) {
@@ -439,18 +397,24 @@ func NewSlackAlerter(token, channel string) (*SlackAlerter, error) {
 }
 
 func (s *SlackAlerter) SendAlert(ctx context.Context, msg AlertMessage) error {
+	blocks := make([]slackBlock, 0, len(msg.Cards))
+	fallback := make([]string, 0, len(msg.Cards))
+	for _, card := range msg.Cards {
+		body := slackQuotaCardText(card)
+		fallback = append(fallback, body)
+		blocks = append(blocks, slackBlock{Type: "section", Text: slackText{Type: "mrkdwn", Text: body}})
+	}
+	// With top-level blocks Slack uses text for notifications and screen readers only.
 	payload := struct {
-		Channel     string            `json:"channel"`
-		Text        string            `json:"text"`
-		Attachments []slackAttachment `json:"attachments,omitempty"`
-		UnfurlLinks bool              `json:"unfurl_links"`
-		UnfurlMedia bool              `json:"unfurl_media"`
+		Channel     string       `json:"channel"`
+		Text        string       `json:"text"`
+		Blocks      []slackBlock `json:"blocks"`
+		UnfurlLinks bool         `json:"unfurl_links"`
+		UnfurlMedia bool         `json:"unfurl_media"`
 	}{
-		Channel:     s.channel,
-		Text:        slackFallbackText(msg),
-		Attachments: []slackAttachment{slackAttachmentForAlert(msg)},
-		UnfurlLinks: false,
-		UnfurlMedia: false,
+		Channel: s.channel,
+		Text:    strings.Join(fallback, "\n\n"),
+		Blocks:  blocks,
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -498,83 +462,29 @@ func (s *SlackAlerter) SendAlert(ctx context.Context, msg AlertMessage) error {
 	return nil
 }
 
-func slackFallbackText(msg AlertMessage) string {
-	if strings.TrimSpace(msg.Title) == "" {
-		return msg.Text
+func slackQuotaCardText(card quotaAlertCard) string {
+	escape := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+	name := escape.Replace(card.Usage.Hostname)
+	if card.Environment != "" {
+		name += " (" + escape.Replace(card.Environment) + ")"
 	}
-	if strings.TrimSpace(msg.Text) == "" {
-		return msg.Title
+	label := "PDS repo limit warning"
+	if card.Recovered {
+		label = "PDS repo limit recovered"
 	}
-	return msg.Title + "\n" + msg.Text
-}
-
-func slackAttachmentForAlert(msg AlertMessage) slackAttachment {
-	blocks := []slackBlock{}
-	if strings.TrimSpace(msg.Title) != "" {
-		blocks = append(blocks, slackBlock{
-			Type: "header",
-			Text: &slackText{Type: "plain_text", Text: msg.Title, Emoji: true},
-		})
-	}
-	if strings.TrimSpace(msg.Text) != "" {
-		blocks = append(blocks, slackBlock{
-			Type: "section",
-			Text: &slackText{Type: "mrkdwn", Text: msg.Text},
-		})
-	}
-	if len(msg.Fields) > 0 {
-		fields := make([]slackText, 0, len(msg.Fields))
-		for i, field := range msg.Fields {
-			if i >= 10 {
-				break
-			}
-			fields = append(fields, slackText{
-				Type: "mrkdwn",
-				Text: fmt.Sprintf("*%s*\n%s", field.Title, field.Value),
-			})
+	text := fmt.Sprintf("*%s: %s*\n*Quota:* %d / %d accounts (%.1f%% used) · *Alert threshold:* %.1f%%",
+		label, name, card.Usage.AccountCount, card.Usage.AccountLimit, card.Usage.Usage*100, card.Threshold*100)
+	if card.Recovered {
+		text += "\n*Recovered:* Usage is below the alert threshold."
+	} else {
+		recommendation := card.Recommendation
+		if len(recommendation.Reasons) == 0 {
+			recommendation = unavailableRecommendation()
 		}
-		blocks = append(blocks, slackBlock{Type: "section", Fields: fields})
+		text += fmt.Sprintf("\n*Recommendation:* %s. %s", recommendation.Action, escape.Replace(recommendation.Reasons[0]))
 	}
-	if len(msg.Actions) > 0 {
-		elements := make([]any, 0, len(msg.Actions))
-		for i, action := range msg.Actions {
-			if i >= 5 {
-				break
-			}
-			if strings.TrimSpace(action.Text) == "" || strings.TrimSpace(action.URL) == "" {
-				continue
-			}
-			elements = append(elements, slackElement{
-				Type:     "button",
-				Text:     slackText{Type: "plain_text", Text: action.Text, Emoji: true},
-				URL:      action.URL,
-				Style:    "primary",
-				ActionID: fmt.Sprintf("relay_alert_action_%d", i),
-			})
-		}
-		if len(elements) > 0 {
-			blocks = append(blocks, slackBlock{Type: "actions", Elements: elements})
-		}
+	if card.Link != "" {
+		text += fmt.Sprintf("\n<%s|Review host>", escape.Replace(card.Link))
 	}
-	blocks = append(blocks, slackBlock{
-		Type: "context",
-		Elements: []any{
-			slackContextElement{Type: "mrkdwn", Text: "indigo relay account-limit monitor"},
-		},
-	})
-	return slackAttachment{
-		Color:  slackColorForSeverity(msg.Severity),
-		Blocks: blocks,
-	}
-}
-
-func slackColorForSeverity(severity AlertSeverity) string {
-	switch severity {
-	case AlertSeverityRecovery:
-		return "#2EB67D"
-	case AlertSeverityWarning:
-		return "#ECB22E"
-	default:
-		return "#439FE0"
-	}
+	return text
 }

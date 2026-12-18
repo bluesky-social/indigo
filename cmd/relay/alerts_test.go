@@ -67,14 +67,33 @@ func TestAccountLimitAlertMonitorSendsClaimedWarning(t *testing.T) {
 	config.CheckInterval = time.Minute
 	config.RepeatInterval = time.Hour
 	config.Environment = "test"
+	config.Recommend = func(_ context.Context, usage relay.HostAccountLimitUsage) quotaRecommendation {
+		return quotaRecommendation{"Hold", []string{"Current quota still has headroom for " + usage.Hostname + "."}}
+	}
 
 	monitor, err := NewAccountLimitAlertMonitor(slog.Default(), claimer, alerter, config)
 	require.NoError(t, err)
 
 	require.NoError(t, monitor.Check(context.Background()))
 	require.Len(t, alerter.messages, 1)
-	assert.Contains(t, alerter.messages[0].Title, "in test")
-	assert.Contains(t, alerter.messages[0].Text, "`pds.example.com`: *80.0%* used (`80 / 100` repos)")
+	assert.Contains(t, slackQuotaCardText(alerter.messages[0].Cards[0]), "PDS repo limit warning: pds.example.com (test)")
+	assert.Contains(t, slackQuotaCardText(alerter.messages[0].Cards[0]), "80 / 100 accounts (80.0% used)")
+	require.Len(t, alerter.messages[0].Cards, 1)
+	assert.Contains(t, slackQuotaCardText(alerter.messages[0].Cards[0]), "*Recommendation:* Hold. Current quota still has headroom for pds.example.com.")
+}
+
+func TestAccountLimitAlertLinksToEachHost(t *testing.T) {
+	config := DefaultAccountLimitAlertMonitorConfig()
+	config.DashboardURL = "https://relay.example.com/dash/"
+	usages := []relay.HostAccountLimitUsage{
+		{Hostname: "first.example.com", AccountCount: 85, AccountLimit: 100, Usage: 0.85},
+		{Hostname: "second.example.com", AccountCount: 90, AccountLimit: 100, Usage: 0.9},
+	}
+	warning := formatAccountLimitAlert(config, usages)
+	assert.Contains(t, slackQuotaCardText(warning.Cards[0]), "<https://relay.example.com/dash/pds/first.example.com|Review host>")
+	assert.Contains(t, slackQuotaCardText(warning.Cards[1]), "<https://relay.example.com/dash/pds/second.example.com|Review host>")
+	recovery := formatAccountLimitRecoveryAlert(config, usages[0])
+	assert.Contains(t, slackQuotaCardText(recovery.Cards[0]), "<https://relay.example.com/dash/pds/first.example.com|Review host>")
 }
 
 func TestJitteredCheckInterval(t *testing.T) {
@@ -161,8 +180,7 @@ func TestAccountLimitAlertMonitorSendsClaimedRecovery(t *testing.T) {
 
 	require.NoError(t, monitor.Check(context.Background()))
 	require.Len(t, alerter.messages, 1)
-	assert.Contains(t, alerter.messages[0].Title, "PDS repo limit recovered")
-	assert.Contains(t, alerter.messages[0].Text, "`pds.example.com` is no longer above the 80.0% repo-limit alert threshold")
+	assert.Contains(t, slackQuotaCardText(alerter.messages[0].Cards[0]), "PDS repo limit recovered: pds.example.com")
 }
 
 func TestAccountLimitAlertMonitorBatchesMessagesWithoutQueryCap(t *testing.T) {
@@ -186,8 +204,8 @@ func TestAccountLimitAlertMonitorBatchesMessagesWithoutQueryCap(t *testing.T) {
 
 	assert.Equal(t, 0, claimer.lastLimit)
 	require.Len(t, alerter.messages, 2)
-	assert.Contains(t, alerter.messages[0].Text, "one.example.com")
-	assert.Contains(t, alerter.messages[1].Text, "two.example.com")
+	assert.Contains(t, slackQuotaCardText(alerter.messages[0].Cards[0]), "one.example.com")
+	assert.Contains(t, slackQuotaCardText(alerter.messages[1].Cards[0]), "two.example.com")
 }
 
 func TestAccountLimitAlertMonitorBatchesMessagesBySlackTextLimit(t *testing.T) {
@@ -210,6 +228,10 @@ func TestAccountLimitAlertMonitorBatchesMessagesBySlackTextLimit(t *testing.T) {
 	}
 	alerter := &recordingAlerter{}
 	config := DefaultAccountLimitAlertMonitorConfig()
+	config.DashboardURL = "https://relay.example.com/dash"
+	config.Recommend = func(context.Context, relay.HostAccountLimitUsage) quotaRecommendation {
+		return quotaRecommendation{"Investigate", []string{"Review the latest account status snapshot before changing the limit."}}
+	}
 
 	monitor, err := NewAccountLimitAlertMonitor(slog.Default(), claimer, alerter, config)
 	require.NoError(t, err)
@@ -218,10 +240,55 @@ func TestAccountLimitAlertMonitorBatchesMessagesBySlackTextLimit(t *testing.T) {
 	require.Greater(t, len(alerter.messages), 1)
 	seenHosts := 0
 	for _, msg := range alerter.messages {
-		assert.LessOrEqual(t, len([]rune(msg.Text)), accountLimitAlertMaxTextChars)
-		seenHosts += strings.Count(msg.Text, ".example.com")
+		var rendered []string
+		for _, card := range msg.Cards {
+			rendered = append(rendered, slackQuotaCardText(card))
+		}
+		assert.LessOrEqual(t, len([]rune(strings.Join(rendered, "\n\n"))), accountLimitAlertMaxTextChars)
+		seenHosts += len(msg.Cards)
 	}
 	assert.Equal(t, len(warnings), seenHosts)
+}
+
+func TestSlackQuotaCardsRenderWithoutDuplicateSummary(t *testing.T) {
+	var payload map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode Slack payload: %v", err)
+		}
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer server.Close()
+	alerter, err := NewSlackAlerter("test-token", "C123")
+	require.NoError(t, err)
+	alerter.endpoint = server.URL
+	config := DefaultAccountLimitAlertMonitorConfig()
+	config.DashboardURL = "https://relay.example.com/dash"
+	usage := relay.HostAccountLimitUsage{Hostname: "pds.example.com", AccountCount: 85, AccountLimit: 100, Usage: 0.85}
+	msg := formatAccountLimitAlert(config, []relay.HostAccountLimitUsage{usage})
+	require.NoError(t, alerter.SendAlert(context.Background(), msg))
+	require.NotContains(t, payload, "attachments")
+	blocks, ok := payload["blocks"].([]any)
+	require.True(t, ok)
+	require.Len(t, blocks, 1)
+	body, err := json.Marshal(blocks[0])
+	require.NoError(t, err)
+	for _, want := range []string{"pds.example.com", "85 / 100", "80.0%", "Investigate", "Review host", "https://relay.example.com/dash/pds/pds.example.com"} {
+		require.Contains(t, string(body), want)
+	}
+	require.Contains(t, string(body), "PDS repo limit warning: pds.example.com")
+	require.Contains(t, payload["text"], "PDS repo limit warning: pds.example.com")
+	require.NotContains(t, string(body), "PDS host(s)")
+
+	require.NoError(t, alerter.SendAlert(context.Background(), formatAccountLimitRecoveryAlert(config, usage)))
+	blocks, ok = payload["blocks"].([]any)
+	require.True(t, ok)
+	require.Len(t, blocks, 1)
+	body, err = json.Marshal(blocks[0])
+	require.NoError(t, err)
+	require.Contains(t, string(body), "PDS repo limit recovered: pds.example.com")
+	require.Contains(t, payload["text"], "PDS repo limit recovered: pds.example.com")
+	require.NotContains(t, string(body), "Recommendation")
 }
 
 func TestSlackAlerterDoesNotPutTokenInPayload(t *testing.T) {
@@ -241,37 +308,21 @@ func TestSlackAlerterDoesNotPutTokenInPayload(t *testing.T) {
 	alerter.endpoint = server.URL
 	alerter.client = server.Client()
 
-	require.NoError(t, alerter.SendAlert(context.Background(), AlertMessage{
-		Title:    "PDS repo limit warning in test",
-		Text:     "`pds.example.com`: *85.0%* used (`85 / 100` repos)",
-		Severity: AlertSeverityWarning,
-		Fields: []AlertField{
-			{Title: "Threshold", Value: "80.0%"},
-			{Title: "Highest usage", Value: "85.0%"},
-		},
-		Actions: []AlertAction{
-			{Text: "Open relay dashboard", URL: "https://relay.example.com/dash"},
-		},
-	}))
+	config := DefaultAccountLimitAlertMonitorConfig()
+	config.DashboardURL = "https://relay.example.com/dash"
+	config.Environment = "test"
+	require.NoError(t, alerter.SendAlert(context.Background(), formatAccountLimitAlert(config, []relay.HostAccountLimitUsage{
+		{Hostname: "pds.example.com", AccountCount: 85, AccountLimit: 100, Usage: 0.85},
+	})))
 	assert.Equal(t, "Bearer "+token, gotAuth)
 
 	payloadBytes, err := json.Marshal(gotPayload)
 	require.NoError(t, err)
 	assert.False(t, strings.Contains(string(payloadBytes), token))
 	assert.Equal(t, "C123", gotPayload["channel"])
-	assert.Contains(t, gotPayload["text"], "PDS repo limit warning in test")
+	assert.Contains(t, gotPayload["text"], "PDS repo limit warning: pds.example.com (test)")
 
-	attachments, ok := gotPayload["attachments"].([]any)
-	require.True(t, ok)
-	require.Len(t, attachments, 1)
-	attachment, ok := attachments[0].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "#ECB22E", attachment["color"])
-	blocks, ok := attachment["blocks"].([]any)
-	require.True(t, ok)
-	require.NotEmpty(t, blocks)
-
-	payload := string(payloadBytes)
-	assert.Contains(t, payload, "Open relay dashboard")
-	assert.Contains(t, payload, "https://relay.example.com/dash")
+	assert.NotContains(t, gotPayload, "attachments")
+	assert.Contains(t, string(payloadBytes), "Review host")
+	assert.Contains(t, string(payloadBytes), "https://relay.example.com/dash/pds/pds.example.com")
 }
