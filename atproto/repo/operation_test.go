@@ -278,6 +278,16 @@ func TestNormalizeOps(t *testing.T) {
 	assert.Equal("delete-me", out[0].Path)
 	assert.Equal("create-BBB", out[2].Path)
 
+	// deletions come first regardless of path or input order
+	create := Operation{Path: "aaa-create", Value: &c2, Prev: nil}
+	del := Operation{Path: "bbb-delete", Value: nil, Prev: &c2}
+	for _, mixed := range [][]Operation{{create, del}, {del, create}} {
+		out, err = NormalizeOps(mixed)
+		assert.NoError(err)
+		assert.Equal("bbb-delete", out[0].Path)
+		assert.Equal("aaa-create", out[1].Path)
+	}
+
 	dupes := []Operation{
 		Operation{
 			Path:  "create-BBB",

@@ -133,8 +133,8 @@ func (a opByPath) Swap(i, j int) { a[i], a[j] = a[j], a[i] }
 func (a opByPath) Less(i, j int) bool {
 
 	// sort deletions first
-	if a[i].IsDelete() && !a[j].IsDelete() {
-		return true
+	if a[i].IsDelete() != a[j].IsDelete() {
+		return a[i].IsDelete()
 	}
 
 	// then by path
