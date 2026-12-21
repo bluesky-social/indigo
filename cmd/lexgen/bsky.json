@@ -6,6 +6,12 @@
     "import": "github.com/bluesky-social/indigo/api/bsky"
   },
   {
+    "package": "bskyinternal",
+    "prefix": "internal.bsky",
+    "outdir": "api/bskyinternal",
+    "import": "github.com/bluesky-social/indigo/api/bskyinternal"
+  },
+  {
     "package": "atproto",
     "prefix": "com.atproto",
     "outdir": "api/atproto",
