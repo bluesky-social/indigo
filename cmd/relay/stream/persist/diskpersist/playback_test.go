@@ -134,6 +134,28 @@ func describeSeqs(seqs []int64) string {
 	return fmt.Sprintf("%d events, seqs %d through %d", len(seqs), seqs[0], seqs[len(seqs)-1])
 }
 
+// cursorCase is a subscriber cursor: the seq of the last event it received.
+type cursorCase struct {
+	name  string
+	since int64
+}
+
+// checkPlayback verifies that every cursor is played forward to the newest
+// event on disk with nothing skipped.
+func checkPlayback(t *testing.T, dp *DiskPersistence, newest int64, cursors []cursorCase) {
+	t.Helper()
+	for _, tt := range cursors {
+		t.Run(tt.name, func(t *testing.T) {
+			got := playbackSeqs(t, dp, tt.since)
+			want := seqRange(tt.since+1, newest)
+			if !slices.Equal(got, want) {
+				t.Errorf("Playback(since=%d) delivered %s, want %s",
+					tt.since, describeSeqs(got), describeSeqs(want))
+			}
+		})
+	}
+}
+
 // After a restart the persister reopens its newest log file and appends to
 // it, so that file ends up holding more than EventsPerFile events. A cursor
 // inside that file must still be played forward through every later file.
@@ -158,23 +180,14 @@ func TestPlaybackFromCursorInFileOpenAcrossRestart(t *testing.T) {
 		t.Fatalf("log file starts = %v, want %v", got, wantStarts)
 	}
 
-	tests := []struct {
-		name  string
-		since int64
-	}{
+	checkPlayback(t, dp, 53, []cursorCase{
 		{"cursor in the full file before it", 15},
 		{"cursor inside the file open across the restart", 23},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := playbackSeqs(t, dp, tt.since)
-			want := seqRange(tt.since+1, 53)
-			if !slices.Equal(got, want) {
-				t.Errorf("Playback(since=%d) delivered %s, want %s",
-					tt.since, describeSeqs(got), describeSeqs(want))
-			}
-		})
-	}
+		// Where a subscriber's second playback pass starts once its first
+		// pass has ended at this file.
+		{"cursor at the last event of that file", 35},
+		{"cursor at the newest event", 53},
+	})
 }
 
 // A cursor names the last event its subscriber received, so it can be the
@@ -193,11 +206,13 @@ func TestPlaybackFromCursorAtLastEventOfFile(t *testing.T) {
 		t.Fatalf("log file starts = %v, want %v", got, wantStarts)
 	}
 
-	const since = 20
-	got := playbackSeqs(t, dp, since)
-	want := seqRange(since+1, 28)
-	if !slices.Equal(got, want) {
-		t.Errorf("Playback(since=%d) delivered %s, want %s",
-			since, describeSeqs(got), describeSeqs(want))
-	}
+	checkPlayback(t, dp, 28, []cursorCase{
+		{"cursor at the last event of a full file", 20},
+		// The first file is recorded as starting at seq 0 while its first
+		// event has seq InitialSeq, so it too measures as more than full.
+		{"cursor inside the first file", 5},
+		{"cursor at the last event of the first file", 10},
+		{"cursor at the newest event", 28},
+		{"no cursor", 0},
+	})
 }
