@@ -9,6 +9,7 @@ import (
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	appbsky "github.com/bluesky-social/indigo/api/bsky"
+	"github.com/bluesky-social/indigo/api/bskyinternal"
 	toolsozone "github.com/bluesky-social/indigo/api/ozone"
 	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/bluesky-social/indigo/atproto/identity"
@@ -165,7 +166,7 @@ func (e *Engine) GetAccountMeta(ctx context.Context, ident *identity.Identity) (
 
 	// fetch other account metadata from bsky AppView
 	// this only gets public info, which can include profile contents as well as public labels
-	pv, err := appbsky.ActorGetProfile(ctx, e.BskyClient, ident.DID.String())
+	pv, err := e.fetchProfile(ctx, ident.DID.String())
 	if err != nil {
 		logger.Warn("account profile lookup failed (from bsky appview)", "err", err)
 		var apiError *atclient.APIError
@@ -238,4 +239,20 @@ func (e *Engine) GetAccountMeta(ctx context.Context, ident *identity.Identity) (
 		logger.Error("writing to account meta cache failed", "err", err)
 	}
 	return &am, nil
+}
+
+func (e *Engine) fetchProfile(ctx context.Context, did string) (*appbsky.ActorDefs_ProfileViewDetailed, error) {
+	if !e.Config.UseInternalAppView {
+		return appbsky.ActorGetProfile(ctx, e.BskyClient, did)
+	}
+	resp, err := bskyinternal.ActorGetProfiles(ctx, e.BskyClient, &bskyinternal.ActorGetProfiles_Input{Dids: []string{did}})
+	if err != nil {
+		return nil, err
+	}
+	for _, profile := range resp.Profiles {
+		if profile != nil && profile.Did == did {
+			return profile, nil
+		}
+	}
+	return nil, fmt.Errorf("profile not found for %s", did)
 }
