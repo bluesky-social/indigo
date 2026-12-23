@@ -789,9 +789,8 @@ func (dp *DiskPersistence) readEventsFrom(ctx context.Context, since int64, fn s
 	bufr := bufio.NewReader(fi)
 
 	// When the cursor is the last event in this file nothing is read below.
-	// Report the cursor as the last seq then: a zero would tell
-	// PlaybackLogfiles that this file is not full, and end playback before
-	// the files that follow it.
+	// Report the cursor as the last seq then, not zero, so PlaybackLogfiles
+	// measures how full the file is from its real last event.
 	lastSeq := since
 
 	scratch := make([]byte, headerSize)
