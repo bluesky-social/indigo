@@ -3,7 +3,9 @@ package diskpersist
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"testing"
 	"time"
@@ -34,6 +36,8 @@ func (u fixedUID) DidToUid(context.Context, string) (uint64, error) {
 type relayLog struct {
 	dir string
 	db  *gorm.DB
+	// eventsPerFile is small unless a test sets it, to keep the logs small.
+	eventsPerFile int64
 }
 
 func newRelayLog(t *testing.T) *relayLog {
@@ -55,7 +59,7 @@ func newRelayLog(t *testing.T) *relayLog {
 			t.Errorf("closing SQLite database: %v", err)
 		}
 	})
-	return &relayLog{dir: dir, db: db}
+	return &relayLog{dir: dir, db: db, eventsPerFile: testEventsPerFile}
 }
 
 // start opens a persister over the log, as a relay process does when it
@@ -63,7 +67,7 @@ func newRelayLog(t *testing.T) *relayLog {
 func (l *relayLog) start(t *testing.T) *DiskPersistence {
 	t.Helper()
 	opts := DefaultDiskPersistOptions()
-	opts.EventsPerFile = testEventsPerFile
+	opts.EventsPerFile = l.eventsPerFile
 	dp, err := NewDiskPersistence(l.dir, "", l.db, opts)
 	if err != nil {
 		t.Fatalf("NewDiskPersistence: %v", err)
@@ -269,5 +273,73 @@ func TestPlaybackFromEveryCursor(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The tests above shrink EventsPerFile to keep their logs small. This repeats
+// the restart with the default, the size a relay runs with.
+func TestPlaybackAcrossRestartAtDefaultEventsPerFile(t *testing.T) {
+	log := newRelayLog(t)
+	log.eventsPerFile = DefaultDiskPersistOptions().EventsPerFile
+	if log.eventsPerFile != 10_000 {
+		t.Fatalf("default EventsPerFile = %d, want 10000: the numbers below assume it", log.eventsPerFile)
+	}
+
+	// Seqs 1 through 25,000, a restart, then 25,001 through 53,000. The file
+	// starting at 20,001 was open across the restart and holds 15,000 events.
+	dp := log.start(t)
+	persistCommits(t, dp, 25_000)
+	if err := dp.Shutdown(t.Context()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	dp = log.start(t)
+	t.Cleanup(func() { dp.Shutdown(context.Background()) })
+	persistCommits(t, dp, 28_000)
+
+	wantStarts := []int64{0, 10_001, 20_001, 35_001, 45_001}
+	if got := log.fileStarts(t); !slices.Equal(got, wantStarts) {
+		t.Fatalf("log file starts = %v, want %v", got, wantStarts)
+	}
+
+	checkPlayback(t, dp, 53_000, []cursorCase{
+		{"cursor in the full file before it", 15_000},
+		{"cursor inside the file open across the restart", 23_000},
+		{"cursor at the last event of that file", 35_000},
+		{"cursor at the first event of the file after it", 35_001},
+	})
+}
+
+// Playback opens every log file it reads and has to close each one. With the
+// collector off nothing else closes a forgotten file, so a leak shows as more
+// open files after a playback than before it.
+func TestPlaybackClosesLogFiles(t *testing.T) {
+	const openFilesDir = "/dev/fd"
+	openFiles := func() int {
+		t.Helper()
+		entries, err := os.ReadDir(openFilesDir)
+		if err != nil {
+			t.Fatalf("counting open files: %v", err)
+		}
+		return len(entries)
+	}
+	if _, err := os.ReadDir(openFilesDir); err != nil {
+		t.Skipf("cannot count open files on this system: %v", err)
+	}
+
+	log := newRelayLog(t)
+	dp := log.start(t)
+	t.Cleanup(func() { dp.Shutdown(context.Background()) })
+	persistCommits(t, dp, 53)
+
+	// A query first, so the database has opened what it keeps open.
+	if got, want := len(log.fileStarts(t)), 6; got != want {
+		t.Fatalf("log has %d files, want %d", got, want)
+	}
+
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	before := openFiles()
+	playbackSeqs(t, dp, 5)
+	if after := openFiles(); after != before {
+		t.Errorf("open files after Playback(since=5) = %d, want %d, as before it", after, before)
 	}
 }
