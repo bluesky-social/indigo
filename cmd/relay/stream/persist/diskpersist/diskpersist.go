@@ -765,6 +765,9 @@ func (dp *DiskPersistence) readEventsFrom(ctx context.Context, since int64, fn s
 	if err != nil {
 		return nil, err
 	}
+	// A long playback reads thousands of log files; without this each one
+	// stays open until the garbage collector finalizes it.
+	defer fi.Close()
 
 	if since != 0 {
 		lastSeq, err := scanForLastSeq(fi, since)
