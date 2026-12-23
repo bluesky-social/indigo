@@ -56,6 +56,10 @@ type DiskPersistence struct {
 
 	log *slog.Logger
 
+	// afterPlaybackPass, when set, runs between Playback's passes over the
+	// log, so a test can write and roll the log at that point.
+	afterPlaybackPass func()
+
 	lk sync.Mutex
 }
 
@@ -689,27 +693,24 @@ func (dp *DiskPersistence) uidForDid(ctx context.Context, did string) (uint64, e
 }
 
 func (dp *DiskPersistence) Playback(ctx context.Context, since int64, cb func(*stream.XRPCStreamEvent) error) error {
-	var logs []LogFileRef
-	needslogs := true
-	if since != 0 {
-		// find the log file that starts before our since
-		result := dp.meta.Order("seq_start desc").Where("seq_start < ?", since).Limit(1).Find(&logs)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 0 {
-			needslogs = false
-		}
-	}
-
-	// playback data from all the log files we found, then check the db to see if more were written during playback.
-	// repeat a few times but not unboundedly.
-	// don't decrease '10' below 2 because we should always do two passes through this if the above before-chunk query was used.
+	// Play back the log files we know of, then check the db to see if more
+	// were written during playback. Repeat a few times but not unboundedly.
 	for range 10 {
-		if needslogs {
-			if err := dp.meta.Order("seq_start asc").Find(&logs, "seq_start >= ?", since).Error; err != nil {
-				return err
-			}
+		// Start at the file that holds since: the newest one that starts at
+		// or before it. A file's seq_start is the seq of its first event, so
+		// a cursor on that event belongs to this file, not the one before.
+		// On a later pass since is the last event read, and its file may
+		// still be open and have grown since; starting at the file after it
+		// would skip what was appended before that file rolled.
+		// readEventsFrom skips events up to since, so none is sent twice.
+		var holding int64
+		if err := dp.meta.Model(&LogFileRef{}).Where("seq_start <= ?", since).
+			Select("COALESCE(MAX(seq_start), 0)").Scan(&holding).Error; err != nil {
+			return err
+		}
+		var logs []LogFileRef
+		if err := dp.meta.Order("seq_start asc").Find(&logs, "seq_start >= ?", holding).Error; err != nil {
+			return err
 		}
 
 		lastSeq, err := dp.PlaybackLogfiles(ctx, since, cb, logs)
@@ -717,13 +718,16 @@ func (dp *DiskPersistence) Playback(ctx context.Context, since int64, cb func(*s
 			return err
 		}
 
-		// No lastSeq implies that we read until the end of known events
-		if lastSeq == nil {
+		// No lastSeq implies that we read until the end of known events. No
+		// progress means the newest file is full but nothing follows it yet.
+		if lastSeq == nil || *lastSeq == since {
 			break
 		}
 
 		since = *lastSeq
-		needslogs = true
+		if dp.afterPlaybackPass != nil {
+			dp.afterPlaybackPass()
+		}
 	}
 
 	return nil
@@ -738,8 +742,11 @@ func (dp *DiskPersistence) PlaybackLogfiles(ctx context.Context, since int64, cb
 		since = 0
 		if i == len(logFiles)-1 &&
 			lastSeq != nil &&
-			(*lastSeq-lf.SeqStart) == dp.eventsPerFile-1 {
-			// There may be more log files to read since the last one was full
+			(*lastSeq-lf.SeqStart) >= dp.eventsPerFile-1 {
+			// There may be more log files to read since the last one was full.
+			// A file can hold more than eventsPerFile events: resumeLog reopens
+			// the newest file after a restart, and the roll in doPersist counts
+			// events from process start, not from the start of the file.
 			return lastSeq, nil
 		}
 	}
@@ -760,6 +767,9 @@ func (dp *DiskPersistence) readEventsFrom(ctx context.Context, since int64, fn s
 	if err != nil {
 		return nil, err
 	}
+	// A long playback reads thousands of log files; without this each one
+	// stays open until the garbage collector finalizes it.
+	defer fi.Close()
 
 	if since != 0 {
 		lastSeq, err := scanForLastSeq(fi, since)
@@ -778,7 +788,10 @@ func (dp *DiskPersistence) readEventsFrom(ctx context.Context, since int64, fn s
 
 	bufr := bufio.NewReader(fi)
 
-	lastSeq := int64(0)
+	// When the cursor is the last event in this file nothing is read below.
+	// Report the cursor as the last seq then, not zero, so PlaybackLogfiles
+	// measures how full the file is from its real last event.
+	lastSeq := since
 
 	scratch := make([]byte, headerSize)
 	for {
