@@ -221,3 +221,53 @@ func TestPlaybackFromCursorAtFileBoundary(t *testing.T) {
 		{"no cursor", 0},
 	})
 }
+
+// The cases above name the cursors known to have gone wrong. This sweeps
+// every cursor over several log layouts, so a boundary nobody has named yet
+// fails here.
+func TestPlaybackFromEveryCursor(t *testing.T) {
+	layouts := []struct {
+		name string
+		// runs is the number of events each relay process persists before
+		// it is shut down; the last one keeps running.
+		runs       []int
+		wantStarts []int64
+	}{
+		{"no restart", []int{28}, []int64{0, 11, 21}},
+		{"newest file still empty after a roll", []int{20}, []int64{0, 11, 21}},
+		{"restart inside a file", []int{25, 28}, []int64{0, 11, 21, 36, 46}},
+		{"restart right after a roll", []int{20, 15}, []int64{0, 11, 21, 31}},
+		{"two restarts inside one file", []int{25, 3, 28}, []int64{0, 11, 21, 39, 49}},
+	}
+	for _, layout := range layouts {
+		t.Run(layout.name, func(t *testing.T) {
+			log := newRelayLog(t)
+			var dp *DiskPersistence
+			var newest int64
+			for i, n := range layout.runs {
+				if i > 0 {
+					if err := dp.Shutdown(t.Context()); err != nil {
+						t.Fatalf("Shutdown: %v", err)
+					}
+				}
+				dp = log.start(t)
+				persistCommits(t, dp, n)
+				newest += int64(n)
+			}
+			t.Cleanup(func() { dp.Shutdown(context.Background()) })
+
+			if got := log.fileStarts(t); !slices.Equal(got, layout.wantStarts) {
+				t.Fatalf("log file starts = %v, want %v", got, layout.wantStarts)
+			}
+
+			for since := int64(0); since <= newest; since++ {
+				got := playbackSeqs(t, dp, since)
+				want := seqRange(since+1, newest)
+				if !slices.Equal(got, want) {
+					t.Errorf("Playback(since=%d) delivered %s, want %s",
+						since, describeSeqs(got), describeSeqs(want))
+				}
+			}
+		})
+	}
+}
