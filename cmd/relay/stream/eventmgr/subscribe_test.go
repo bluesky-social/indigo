@@ -2,6 +2,8 @@ package eventmgr
 
 import (
 	"context"
+	"fmt"
+	"math/rand/v2"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -73,19 +75,26 @@ func testCid(t *testing.T) cid.Cid {
 	return c
 }
 
+// newCommit returns a commit event that has not been persisted, so it has no
+// sequence number yet.
+func newCommit(c cid.Cid) *stream.XRPCStreamEvent {
+	return &stream.XRPCStreamEvent{
+		RepoCommit: &atproto.SyncSubscribeRepos_Commit{
+			Repo:   testDID,
+			Commit: lexutil.LexLink(c),
+			Time:   time.Now().Format(util.ISO8601),
+		},
+	}
+}
+
 // persistCommits persists n commit events, flushes them to disk, and returns
 // the sequence number of the last one.
 func persistCommits(t *testing.T, dp *diskpersist.DiskPersistence, n int) int64 {
 	t.Helper()
+	c := testCid(t)
 	var last int64
 	for range n {
-		evt := &stream.XRPCStreamEvent{
-			RepoCommit: &atproto.SyncSubscribeRepos_Commit{
-				Repo:   testDID,
-				Commit: lexutil.LexLink(testCid(t)),
-				Time:   time.Now().Format(util.ISO8601),
-			},
-		}
+		evt := newCommit(c)
 		if err := dp.Persist(t.Context(), evt); err != nil {
 			t.Fatalf("Persist: %v", err)
 		}
@@ -132,22 +141,31 @@ func newPersister(t *testing.T, runs []int, wantStarts []int64) *diskpersist.Dis
 		return dp
 	}
 
-	var dp *diskpersist.DiskPersistence
-	for i, n := range runs {
-		if i > 0 {
-			if err := dp.Shutdown(t.Context()); err != nil {
-				t.Fatalf("Shutdown: %v", err)
-			}
+	// running is the persister not yet shut down, if any. Registered before
+	// the first one starts, so a run that fails partway still stops it.
+	var running *diskpersist.DiskPersistence
+	shutdown := func(ctx context.Context) error {
+		if running == nil {
+			return nil
 		}
-		dp = start()
-		persistCommits(t, dp, n)
+		dp := running
+		running = nil
+		return dp.Shutdown(ctx)
 	}
 	t.Cleanup(func() {
 		// t.Context() is already canceled when cleanup functions run.
-		if err := dp.Shutdown(context.Background()); err != nil {
+		if err := shutdown(context.Background()); err != nil {
 			t.Errorf("Shutdown: %v", err)
 		}
 	})
+	for _, n := range runs {
+		if err := shutdown(t.Context()); err != nil {
+			t.Fatalf("Shutdown: %v", err)
+		}
+		running = start()
+		persistCommits(t, running, n)
+	}
+	dp := running
 
 	var starts []int64
 	if err := db.Model(&diskpersist.LogFileRef{}).Order("seq_start asc").Pluck("seq_start", &starts).Error; err != nil {
@@ -286,5 +304,139 @@ func TestSubscribeWhenReplayEndsAtLastEventOfFile(t *testing.T) {
 	if want := seqRange(since+1, last); !slices.Equal(got, want) {
 		t.Errorf("Subscribe(since=%d) delivered seqs %v, want every seq from %d through %d once, in order",
 			since, got, since+1, last)
+	}
+}
+
+// The cases above are the alignments known to lose events. This runs
+// Subscribe with the cursor and the end of the log on every position in a
+// log file, so a combination nobody has named fails too.
+func TestSubscribeAtEveryCursorAndLogLength(t *testing.T) {
+	// Lengths from just before one roll to just after the next put the end
+	// of the replay on every position in a file. Cursors reaching back more
+	// than one whole file put its start on every position.
+	for events := 19; events <= 31; events++ {
+		// With no restart the log rolls after every testEventsPerFile events.
+		wantStarts := []int64{0}
+		for start := testEventsPerFile + 1; start <= events+1; start += testEventsPerFile {
+			wantStarts = append(wantStarts, int64(start))
+		}
+		for since := int64(events - 12); since <= int64(events); since++ {
+			t.Run(fmt.Sprintf("events=%d/since=%d", events, since), func(t *testing.T) {
+				dp := newPersister(t, []int{events}, wantStarts)
+				got, last := subscribeAndFollow(t, dp, since)
+				if want := seqRange(since+1, last); !slices.Equal(got, want) {
+					t.Errorf("Subscribe(since=%d) over %d events delivered seqs %v, want every seq from %d through %d once, in order",
+						since, events, got, since+1, last)
+				}
+			})
+		}
+	}
+}
+
+// The tests above hold live events back until a replay is over, to pin where
+// Subscribe hands over. Here subscribers come and go while the log is written
+// and rolled under them with nothing held back. Whatever the timing, each
+// must get every seq after its cursor exactly once.
+func TestSubscribeWhileLogIsWritten(t *testing.T) {
+	const (
+		subscribers = 8
+		cycles      = 40
+		// More than the furthest a cursor is placed behind the newest event,
+		// so every subscription runs on into events written after it began.
+		followEvents = 40
+		maxBehind    = 25
+	)
+	dp := newPersister(t, []int{25, 28}, []int64{0, 11, 21, 36, 46})
+	em := NewEventManager(dp)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*testTimeout)
+	defer cancel()
+
+	// One writer, so events are persisted in seq order. It writes one event
+	// each time a subscriber asks, and a subscriber asks while it waits for
+	// its next event, so the log grows only while someone is following it.
+	var newest atomic.Int64
+	newest.Store(53)
+	writes := make(chan struct{})
+	stopWriter := make(chan struct{})
+	writerErr := make(chan error, 1)
+	c := testCid(t)
+	go func() {
+		for {
+			select {
+			case <-stopWriter:
+				writerErr <- nil
+				return
+			case <-writes:
+			}
+			evt := newCommit(c)
+			if err := dp.Persist(ctx, evt); err != nil {
+				writerErr <- fmt.Errorf("Persist: %w", err)
+				return
+			}
+			if err := dp.Flush(ctx); err != nil {
+				writerErr <- fmt.Errorf("Flush: %w", err)
+				return
+			}
+			newest.Store(evt.Sequence())
+		}
+	}()
+
+	follow := func(since int64) error {
+		out, unsubscribe, err := em.Subscribe(ctx, "subscribe-while-written-test", nil, &since)
+		if err != nil {
+			return fmt.Errorf("Subscribe(since=%d): %w", since, err)
+		}
+		defer func() {
+			unsubscribe()
+			// Subscribe's goroutine closes out as it exits. Wait for that on
+			// a clock of its own: ctx may be what ended the loop below.
+			timeout := time.NewTimer(testTimeout)
+			defer timeout.Stop()
+			for {
+				select {
+				case _, open := <-out:
+					if !open {
+						return
+					}
+				case <-timeout.C:
+					t.Errorf("Subscribe(since=%d): channel still open %v after unsubscribing", since, testTimeout)
+					return
+				}
+			}
+		}()
+		for next := since + 1; next <= since+followEvents; {
+			select {
+			case evt, open := <-out:
+				if !open {
+					return fmt.Errorf("Subscribe(since=%d) closed its channel before seq %d", since, next)
+				}
+				if got := evt.Sequence(); got != next {
+					return fmt.Errorf("Subscribe(since=%d) delivered seq %d, want %d", since, got, next)
+				}
+				next++
+			case writes <- struct{}{}:
+			case <-ctx.Done():
+				return fmt.Errorf("Subscribe(since=%d) had not delivered seq %d when the test timed out", since, next)
+			}
+		}
+		return nil
+	}
+
+	var wg sync.WaitGroup
+	for range subscribers {
+		wg.Go(func() {
+			for range cycles {
+				since := newest.Load() - rand.Int64N(maxBehind+1)
+				if err := follow(since); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(stopWriter)
+	if err := <-writerErr; err != nil {
+		t.Errorf("writer: %v", err)
 	}
 }
