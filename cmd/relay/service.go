@@ -24,6 +24,7 @@ type Service struct {
 	config ServiceConfig
 
 	siblingClient http.Client
+	hostClient    *relay.HostClient
 }
 
 type ServiceConfig struct {
@@ -56,9 +57,10 @@ func NewService(r *relay.Relay, config *ServiceConfig) (*Service, error) {
 	}
 
 	svc := &Service{
-		logger: slog.Default().With("system", "relay"),
-		relay:  r,
-		config: *config,
+		logger:     slog.Default().With("system", "relay"),
+		relay:      r,
+		config:     *config,
+		hostClient: relay.NewHostClient(r.Config.UserAgent),
 		siblingClient: http.Client{
 			Timeout: 10 * time.Second,
 		},
@@ -177,6 +179,8 @@ func (svc *Service) startWithListener(listen net.Listener) error {
 
 	// Host-related Admin API
 	admin.GET("/pds/list", svc.handleListHosts)
+	admin.GET("/pds/detail", svc.handleHostDetail)
+	admin.GET("/pds/inviteCodes", svc.handleHostInviteCodes)
 	admin.POST("/pds/requestCrawl", svc.handleAdminRequestCrawl)
 	admin.POST("/pds/changeLimits", svc.handleAdminChangeHostRateLimits)
 	admin.POST("/pds/block", svc.handleBlockHost)

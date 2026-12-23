@@ -1,11 +1,13 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { RELAY_HOST } from "../../constants";
 import Notification, { NotificationMeta } from "../Notification/Notification";
 
 export default function Login() {
   const [token, setToken] = useState("");
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const returnTo: unknown = state?.returnTo;
 
   // Notification Management
   const [shouldShowNotification, setShouldShowNotification] =
@@ -40,7 +42,12 @@ export default function Login() {
           }
           localStorage.setItem("admin_route_token", token);
           setToken("");
-          navigate("/");
+          navigate(
+            typeof returnTo === "string" && /^\/pds\/[^/\\?#]+$/.test(returnTo)
+              ? returnTo
+              : "/",
+            { replace: true },
+          );
         })
         .catch((err) => {
           setNotification({
