@@ -176,3 +176,28 @@ func TestPlaybackFromCursorInFileOpenAcrossRestart(t *testing.T) {
 		})
 	}
 }
+
+// A cursor names the last event its subscriber received, so it can be the
+// last event of a log file. Nothing in that file follows it, and playback
+// must still move on to the files after it.
+func TestPlaybackFromCursorAtLastEventOfFile(t *testing.T) {
+	log := newRelayLog(t)
+
+	// Seqs 1 through 28: two full files, then 21 through 28 in the open file.
+	dp := log.start(t)
+	t.Cleanup(func() { dp.Shutdown(context.Background()) })
+	persistCommits(t, dp, 28)
+
+	wantStarts := []int64{0, 11, 21}
+	if got := log.fileStarts(t); !slices.Equal(got, wantStarts) {
+		t.Fatalf("log file starts = %v, want %v", got, wantStarts)
+	}
+
+	const since = 20
+	got := playbackSeqs(t, dp, since)
+	want := seqRange(since+1, 28)
+	if !slices.Equal(got, want) {
+		t.Errorf("Playback(since=%d) delivered %s, want %s",
+			since, describeSeqs(got), describeSeqs(want))
+	}
+}
