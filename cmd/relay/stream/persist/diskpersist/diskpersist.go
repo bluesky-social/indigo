@@ -692,8 +692,10 @@ func (dp *DiskPersistence) Playback(ctx context.Context, since int64, cb func(*s
 	var logs []LogFileRef
 	needslogs := true
 	if since != 0 {
-		// find the log file that starts before our since
-		result := dp.meta.Order("seq_start desc").Where("seq_start < ?", since).Limit(1).Find(&logs)
+		// Find the log file that holds our since: the newest one that starts
+		// at or before it. A file's seq_start is the seq of its first event,
+		// so a cursor on that event belongs to this file, not the one before.
+		result := dp.meta.Order("seq_start desc").Where("seq_start <= ?", since).Limit(1).Find(&logs)
 		if result.Error != nil {
 			return result.Error
 		}

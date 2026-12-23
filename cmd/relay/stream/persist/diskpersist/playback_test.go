@@ -186,14 +186,17 @@ func TestPlaybackFromCursorInFileOpenAcrossRestart(t *testing.T) {
 		// Where a subscriber's second playback pass starts once its first
 		// pass has ended at this file.
 		{"cursor at the last event of that file", 35},
+		{"cursor at the first event of that file", 21},
+		{"cursor at the first event of the file after it", 36},
 		{"cursor at the newest event", 53},
 	})
 }
 
 // A cursor names the last event its subscriber received, so it can be the
-// last event of a log file. Nothing in that file follows it, and playback
-// must still move on to the files after it.
-func TestPlaybackFromCursorAtLastEventOfFile(t *testing.T) {
+// first or the last event of a log file. On the last event nothing in that
+// file follows it, and playback must still move on to the files after it.
+// On the first event playback must start in that file, not the one before.
+func TestPlaybackFromCursorAtFileBoundary(t *testing.T) {
 	log := newRelayLog(t)
 
 	// Seqs 1 through 28: two full files, then 21 through 28 in the open file.
@@ -208,6 +211,8 @@ func TestPlaybackFromCursorAtLastEventOfFile(t *testing.T) {
 
 	checkPlayback(t, dp, 28, []cursorCase{
 		{"cursor at the last event of a full file", 20},
+		{"cursor at the first event of a file", 11},
+		{"cursor at the first event of the newest file", 21},
 		// The first file is recorded as starting at seq 0 while its first
 		// event has seq InitialSeq, so it too measures as more than full.
 		{"cursor inside the first file", 5},
