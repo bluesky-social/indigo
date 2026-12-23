@@ -343,3 +343,51 @@ func TestPlaybackClosesLogFiles(t *testing.T) {
 		t.Errorf("open files after Playback(since=5) = %d, want %d, as before it", after, before)
 	}
 }
+
+// After a restart the reopened file measures as full while it is still open,
+// so playback takes another pass from that file's last event. If the writer
+// appends to that file and rolls between the passes, the next pass must still
+// read what was appended, not start at the file after it.
+func TestPlaybackWhenOpenFileRollsBetweenPasses(t *testing.T) {
+	log := newRelayLog(t)
+
+	// Seqs 1 through 25: two full files, then 21 through 25 in the open file.
+	dp := log.start(t)
+	persistCommits(t, dp, 25)
+	if err := dp.Shutdown(t.Context()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+
+	// Seqs 26 through 32 go to the reopened file, which then holds 21
+	// through 32: more than EventsPerFile, though it is still open.
+	dp = log.start(t)
+	t.Cleanup(func() { dp.Shutdown(context.Background()) })
+	persistCommits(t, dp, 7)
+
+	wantStarts := []int64{0, 11, 21}
+	if got := log.fileStarts(t); !slices.Equal(got, wantStarts) {
+		t.Fatalf("log file starts = %v, want %v", got, wantStarts)
+	}
+
+	// After the first pass, 33 through 35 go to the open file, which is then
+	// rolled, and 36 through 37 go to the next one.
+	passes := 0
+	dp.afterPlaybackPass = func() {
+		passes++
+		if passes == 1 {
+			persistCommits(t, dp, 5)
+		}
+	}
+
+	got := playbackSeqs(t, dp, 23)
+	if passes == 0 {
+		t.Fatalf("Playback(since=23) took one pass; the test needs a second")
+	}
+	wantStarts = []int64{0, 11, 21, 36}
+	if starts := log.fileStarts(t); !slices.Equal(starts, wantStarts) {
+		t.Fatalf("log file starts after playback = %v, want %v", starts, wantStarts)
+	}
+	if want := seqRange(24, 37); !slices.Equal(got, want) {
+		t.Errorf("Playback(since=23) delivered %v, want %v", got, want)
+	}
+}
