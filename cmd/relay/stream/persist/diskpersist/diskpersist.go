@@ -738,8 +738,11 @@ func (dp *DiskPersistence) PlaybackLogfiles(ctx context.Context, since int64, cb
 		since = 0
 		if i == len(logFiles)-1 &&
 			lastSeq != nil &&
-			(*lastSeq-lf.SeqStart) == dp.eventsPerFile-1 {
-			// There may be more log files to read since the last one was full
+			(*lastSeq-lf.SeqStart) >= dp.eventsPerFile-1 {
+			// There may be more log files to read since the last one was full.
+			// A file can hold more than eventsPerFile events: resumeLog reopens
+			// the newest file after a restart, and the roll in doPersist counts
+			// events from process start, not from the start of the file.
 			return lastSeq, nil
 		}
 	}
