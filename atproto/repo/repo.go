@@ -7,7 +7,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/repo/mst"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
-	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 )
 
@@ -25,7 +24,7 @@ type Repo struct {
 
 // subset of Blockstore that we actually need
 type RepoBlockSource interface {
-	Get(ctx context.Context, cid cid.Cid) (blocks.Block, error)
+	Get(ctx context.Context, c cid.Cid) ([]byte, error)
 }
 
 var ErrNotFound = errors.New("record not found in repository")
@@ -62,7 +61,7 @@ func (repo *Repo) GetRecordBytes(ctx context.Context, collection syntax.NSID, rk
 		return nil, nil, err
 	}
 	// TODO: not verifying CID
-	return blk.RawData(), c, nil
+	return blk, c, nil
 }
 
 // Snapshots the current state of the repository, resulting in a new (unsigned) `Commit` struct.
