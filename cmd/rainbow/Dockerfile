@@ -1,4 +1,4 @@
-FROM golang:1.27.3-bookworm AS build-env
+FROM golang:1.27.5-bookworm AS build-env
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV TZ=Etc/UTC
