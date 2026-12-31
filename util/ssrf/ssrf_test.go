@@ -13,7 +13,12 @@ func TestPublicOnlyTransport(t *testing.T) {
 
 	c := http.Client{
 		Transport: PublicOnlyTransport(),
-		Timeout:   1 * time.Millisecond,
+		// Every request here should be rejected before any packet is sent. The
+		// timeout only bounds the test if that check regresses and a dial goes
+		// out. It has to leave room for resolving "localhost": a client timeout
+		// that fires first replaces the error chain, and the system resolver
+		// on macOS takes about 2ms for the first lookup in a process.
+		Timeout: 2 * time.Second,
 	}
 
 	{
