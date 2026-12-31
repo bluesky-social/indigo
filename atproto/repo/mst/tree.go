@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
-	blockstore "github.com/ipfs/go-ipfs-blockstore"
 )
 
 // High-level API for an MST, as a decoded in-memory data structure.
@@ -17,7 +15,6 @@ import (
 // Errors when operating on the tree may leave the tree in a partially modified or invalid/corrupt state.
 type Tree struct {
 	Root *Node
-	// TODO: have a blockstore.Blockstore for loading lazily?
 }
 
 var ErrInvalidKey = errors.New("bytestring not a valid MST key")
@@ -153,8 +150,8 @@ func (t *Tree) Copy() Tree {
 	}
 }
 
-func LoadTreeFromStore(ctx context.Context, bs MSTBlockSource, root cid.Cid) (*Tree, error) {
-	n, err := loadNodeFromStore(ctx, bs, root)
+func LoadTreeFromStore(ctx context.Context, store BlockReader, root cid.Cid) (*Tree, error) {
+	n, err := loadNodeFromStore(ctx, store, root)
 	if err != nil {
 		return nil, err
 	}
@@ -166,12 +163,7 @@ func LoadTreeFromStore(ctx context.Context, bs MSTBlockSource, root cid.Cid) (*T
 	return &tree, nil
 }
 
-// subset of Blockstore that we actually need
-type MSTBlockSource interface {
-	Get(ctx context.Context, cid cid.Cid) (blocks.Block, error)
-}
-
 // Walks the tree, encodes any "dirty" nodes as CBOR data, and writes that data as blocks to the provided blockstore. Returns root CID.
-func (t *Tree) WriteDiffBlocks(ctx context.Context, bs blockstore.Blockstore) (*cid.Cid, error) {
-	return t.Root.writeBlocks(ctx, bs, true)
+func (t *Tree) WriteDiffBlocks(ctx context.Context, store BlockWriter) (*cid.Cid, error) {
+	return t.Root.writeBlocks(ctx, store, true)
 }

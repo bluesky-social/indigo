@@ -3,31 +3,30 @@ package repo
 import (
 	"context"
 
-	blocks "github.com/ipfs/go-block-format"
+	"github.com/bluesky-social/indigo/atproto/repo/mst"
+
 	"github.com/ipfs/go-cid"
-	ipld "github.com/ipfs/go-ipld-format"
 )
 
 type TinyBlockstore struct {
-	blocks map[string]blocks.Block
+	blocks map[string][]byte
 }
 
 func NewTinyBlockstore() *TinyBlockstore {
-	return &TinyBlockstore{blocks: make(map[string]blocks.Block, 20)}
+	return &TinyBlockstore{blocks: make(map[string][]byte, 20)}
 }
 
-func (tb *TinyBlockstore) Put(_ context.Context, block blocks.Block) error {
-	ncid := block.Cid()
-	key := ncid.KeyString()
-	tb.blocks[key] = block
+func (tb *TinyBlockstore) Put(_ context.Context, c cid.Cid, b []byte) error {
+	key := c.KeyString()
+	tb.blocks[key] = b
 	return nil
 }
 
-func (tb *TinyBlockstore) Get(_ context.Context, ncid cid.Cid) (blocks.Block, error) {
-	key := ncid.KeyString()
+func (tb *TinyBlockstore) Get(_ context.Context, c cid.Cid) ([]byte, error) {
+	key := c.KeyString()
 	block, found := tb.blocks[key]
 	if found {
 		return block, nil
 	}
-	return nil, &ipld.ErrNotFound{Cid: ncid}
+	return nil, mst.ErrBlockNotFound
 }

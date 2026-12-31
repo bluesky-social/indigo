@@ -8,7 +8,6 @@ import (
 	"io"
 	"sync"
 
-	"github.com/bluesky-social/indigo/atproto/repo"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	lexutil "github.com/bluesky-social/indigo/lex/util"
 	"github.com/bluesky-social/indigo/mst"
@@ -116,7 +115,7 @@ func IngestRepo(ctx context.Context, bs cbor.IpldBlockstore, r io.Reader) (cid.C
 }
 
 func ReadRepoFromCar(ctx context.Context, r io.Reader) (*Repo, error) {
-	bs := repo.NewTinyBlockstore()
+	bs := NewTinyBlockstore()
 	root, err := IngestRepo(ctx, bs, r)
 	if err != nil {
 		return nil, fmt.Errorf("ReadRepoFromCar:IngestRepo: %w", err)
