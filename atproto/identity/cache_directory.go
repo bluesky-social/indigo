@@ -14,13 +14,15 @@ import (
 
 // CacheDirectory is an implementation of identity.Directory with local cache of Handle and DID
 type CacheDirectory struct {
-	Inner             Directory
-	ErrTTL            time.Duration
-	InvalidHandleTTL  time.Duration
-	handleCache       *expirable.LRU[syntax.Handle, handleEntry]
-	identityCache     *expirable.LRU[syntax.DID, identityEntry]
-	didLookupChans    sync.Map
-	handleLookupChans sync.Map
+	Inner            Directory
+	ErrTTL           time.Duration
+	InvalidHandleTTL time.Duration
+	// Maximum duration of a lookup on Inner. Needed because canceling the request that started a lookup doesn't stop it. Must be positive.
+	LookupTimeout time.Duration
+	handleCache   *expirable.LRU[syntax.Handle, handleEntry]
+	identityCache *expirable.LRU[syntax.DID, identityEntry]
+	didLookups    sync.Map
+	handleLookups sync.Map
 }
 
 type handleEntry struct {
@@ -42,10 +44,36 @@ func NewCacheDirectory(inner Directory, capacity int, hitTTL, errTTL, invalidHan
 	return &CacheDirectory{
 		ErrTTL:           errTTL,
 		InvalidHandleTTL: invalidHandleTTL,
+		LookupTimeout:    DefaultCacheLookupTimeout,
 		Inner:            inner,
 		handleCache:      expirable.NewLRU[syntax.Handle, handleEntry](capacity, nil, hitTTL),
 		identityCache:    expirable.NewLRU[syntax.DID, identityEntry](capacity, nil, hitTTL),
 	}
+}
+
+// A lookup in progress, shared by all concurrent requests for the same identifier.
+type sharedLookup[T any] struct {
+	done chan struct{}
+	// Only set when done is closed.
+	entry T
+}
+
+// Joins the lookup in progress for this key, or starts one if there is none.
+//
+// The lookup doesn't stop when ctx is canceled, because other requests may be waiting for it.
+func joinLookup[T any](ctx context.Context, lookups *sync.Map, key string, timeout time.Duration, lookup func(context.Context) T) (shared *sharedLookup[T], coalesced bool) {
+	shared = &sharedLookup[T]{done: make(chan struct{})}
+	if val, loaded := lookups.LoadOrStore(key, shared); loaded {
+		return val.(*sharedLookup[T]), true
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+		defer cancel()
+		shared.entry = lookup(ctx)
+		lookups.Delete(key)
+		close(shared.done)
+	}()
+	return shared, false
 }
 
 func (d *CacheDirectory) isHandleStale(e *handleEntry) bool {
@@ -112,33 +140,25 @@ func (d *CacheDirectory) ResolveHandle(ctx context.Context, h syntax.Handle) (sy
 	handleCacheMisses.Inc()
 
 	// Coalesce multiple requests for the same Handle
-	res := make(chan struct{})
-	val, loaded := d.handleLookupChans.LoadOrStore(h.String(), res)
-	if loaded {
+	lookup, coalesced := joinLookup(ctx, &d.handleLookups, h.String(), d.LookupTimeout, func(ctx context.Context) handleEntry {
+		return d.updateHandle(ctx, h)
+	})
+	if coalesced {
 		handleRequestsCoalesced.Inc()
 		handleResolution.WithLabelValues("lru", "coalesced").Inc()
 		handleResolutionDuration.WithLabelValues("lru", "coalesced").Observe(time.Since(start).Seconds())
-		// Wait for the result from the pending request
-		select {
-		case <-val.(chan struct{}):
-			// The result should now be in the cache
-			entry, ok := d.handleCache.Get(h)
-			if ok && !d.isHandleStale(&entry) {
-				return entry.DID, entry.Err
-			}
-			return "", fmt.Errorf("identity not found in cache after coalesce returned")
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
 	}
 
-	// Update the Handle Entry from PLC and cache the result
-	newEntry := d.updateHandle(ctx, h)
-
-	// Cleanup the coalesce map and close the results channel
-	d.handleLookupChans.Delete(h.String())
-	// Callers waiting will now get the result from the cache
-	close(res)
+	var newEntry handleEntry
+	select {
+	case <-lookup.done:
+		newEntry = lookup.entry
+	case <-ctx.Done():
+		newEntry.Err = ctx.Err()
+	}
+	if coalesced {
+		return newEntry.DID, newEntry.Err
+	}
 
 	if newEntry.Err != nil {
 		handleResolution.WithLabelValues("lru", "error").Inc()
@@ -201,33 +221,25 @@ func (d *CacheDirectory) LookupDIDWithCacheState(ctx context.Context, did syntax
 	identityCacheMisses.Inc()
 
 	// Coalesce multiple requests for the same DID
-	res := make(chan struct{})
-	val, loaded := d.didLookupChans.LoadOrStore(did.String(), res)
-	if loaded {
+	lookup, coalesced := joinLookup(ctx, &d.didLookups, did.String(), d.LookupTimeout, func(ctx context.Context) identityEntry {
+		return d.updateDID(ctx, did)
+	})
+	if coalesced {
 		identityRequestsCoalesced.Inc()
 		didResolution.WithLabelValues("lru", "coalesced").Inc()
 		didResolutionDuration.WithLabelValues("lru", "coalesced").Observe(time.Since(start).Seconds())
-		// Wait for the result from the pending request
-		select {
-		case <-val.(chan struct{}):
-			// The result should now be in the cache
-			entry, ok := d.identityCache.Get(did)
-			if ok && !d.isIdentityStale(&entry) {
-				return entry.Identity, false, entry.Err
-			}
-			return nil, false, fmt.Errorf("identity not found in cache after coalesce returned")
-		case <-ctx.Done():
-			return nil, false, ctx.Err()
-		}
 	}
 
-	// Update the Identity Entry from PLC and cache the result
-	newEntry := d.updateDID(ctx, did)
-
-	// Cleanup the coalesce map and close the results channel
-	d.didLookupChans.Delete(did.String())
-	// Callers waiting will now get the result from the cache
-	close(res)
+	var newEntry identityEntry
+	select {
+	case <-lookup.done:
+		newEntry = lookup.entry
+	case <-ctx.Done():
+		newEntry.Err = ctx.Err()
+	}
+	if coalesced {
+		return newEntry.Identity, false, newEntry.Err
+	}
 
 	if newEntry.Err != nil {
 		didResolution.WithLabelValues("lru", "error").Inc()

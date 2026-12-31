@@ -19,6 +19,8 @@ const (
 	DefaultCacheHitTTL           = time.Hour * 24
 	DefaultCacheErrTTL           = time.Minute * 2
 	DefaultCacheInvalidHandleTTL = time.Minute * 5
+	// Higher than the timeouts below, because one lookup can make several HTTP and DNS requests.
+	DefaultCacheLookupTimeout = time.Minute
 
 	DefaultHTTPTimeout = time.Second * 10
 	DefaultPLCTimeout  = time.Second * 10
