@@ -35,7 +35,8 @@ type DiskPersistence struct {
 
 	broadcast func(*stream.XRPCStreamEvent)
 
-	logfi *os.File
+	logfi          *os.File
+	curLogSeqStart int64
 
 	eventCounter int64
 	curSeq       int64
@@ -55,6 +56,10 @@ type DiskPersistence struct {
 	shutdown chan struct{}
 
 	log *slog.Logger
+
+	// afterPlaybackPass, when set, runs between Playback's passes over the
+	// log, so a test can write and roll the log at that point.
+	afterPlaybackPass func()
 
 	lk sync.Mutex
 }
@@ -221,6 +226,7 @@ func (dp *DiskPersistence) resumeLog() error {
 
 	dp.curSeq = seq
 	dp.logfi = fi
+	dp.curLogSeqStart = lfr.SeqStart
 	currentSeqGuage.Set(float64(dp.curSeq))
 
 	return nil
@@ -245,6 +251,7 @@ func (dp *DiskPersistence) initLogFile() error {
 	}
 
 	dp.logfi = fi
+	dp.curLogSeqStart = 0
 	dp.curSeq = dp.initialSeq
 	currentSeqGuage.Set(float64(dp.curSeq))
 	return nil
@@ -273,6 +280,7 @@ func (dp *DiskPersistence) swapLog(ctx context.Context) error {
 	}
 
 	dp.logfi = fi
+	dp.curLogSeqStart = dp.curSeq
 	return nil
 }
 
@@ -689,62 +697,82 @@ func (dp *DiskPersistence) uidForDid(ctx context.Context, did string) (uint64, e
 }
 
 func (dp *DiskPersistence) Playback(ctx context.Context, since int64, cb func(*stream.XRPCStreamEvent) error) error {
-	var logs []LogFileRef
-	needslogs := true
-	if since != 0 {
-		// find the log file that starts before our since
-		result := dp.meta.Order("seq_start desc").Where("seq_start < ?", since).Limit(1).Find(&logs)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 0 {
-			needslogs = false
-		}
-	}
-
-	// playback data from all the log files we found, then check the db to see if more were written during playback.
-	// repeat a few times but not unboundedly.
-	// don't decrease '10' below 2 because we should always do two passes through this if the above before-chunk query was used.
+	// Play back the log files we know of, then check whether the log rolled to
+	// a newer file while we were reading. Repeat a few times but not unboundedly.
 	for range 10 {
-		if needslogs {
-			if err := dp.meta.Order("seq_start asc").Find(&logs, "seq_start >= ?", since).Error; err != nil {
-				return err
-			}
+		// Start at the file that holds since: the newest one that starts at
+		// or before it. A file's seq_start is the seq of its first event, so
+		// a cursor on that event belongs to this file, not the one before.
+		// On a later pass since is the last event read, and its file may
+		// have had events appended between our EOF and the roll; starting at
+		// the file after it would skip those events.
+		// readEventsFrom skips events up to since, so none is sent twice.
+		holding := dp.meta.Model(&LogFileRef{}).
+			Where("seq_start <= ?", since).
+			Select("COALESCE(MAX(seq_start), 0)")
+		var logs []LogFileRef
+		if err := dp.meta.WithContext(ctx).
+			Order("seq_start asc").
+			Find(&logs, "seq_start >= (?)", holding).Error; err != nil {
+			return err
+		}
+		if len(logs) == 0 {
+			break
 		}
 
 		lastSeq, err := dp.PlaybackLogfiles(ctx, since, cb, logs)
 		if err != nil {
 			return err
 		}
-
-		// No lastSeq implies that we read until the end of known events
 		if lastSeq == nil {
 			break
 		}
-
 		since = *lastSeq
-		needslogs = true
+
+		if dp.afterPlaybackPass != nil {
+			dp.afterPlaybackPass()
+		}
+
+		// Acquire dp.lk both to check whether swapLog rolled to a newer file
+		// during this pass and to wait out any in-flight flushLog whose bytes
+		// playback already read from disk. flushLog writes the batch and then
+		// broadcasts each event under dp.lk, so synchronizing here ensures
+		// EventManager.Subscribe will not receive those same events again on
+		// its live channel after registering.
+		dp.lk.Lock()
+		rolled := dp.curLogSeqStart > logs[len(logs)-1].SeqStart
+		dp.lk.Unlock()
+		if !rolled {
+			break
+		}
 	}
 
 	return nil
 }
 
 func (dp *DiskPersistence) PlaybackLogfiles(ctx context.Context, since int64, cb func(*stream.XRPCStreamEvent) error, logFiles []LogFileRef) (*int64, error) {
-	for i, lf := range logFiles {
+	if len(logFiles) == 0 {
+		return nil, nil
+	}
+	last := since
+	for _, lf := range logFiles {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		lastSeq, err := dp.readEventsFrom(ctx, since, filepath.Join(dp.primaryDir, lf.Path), cb)
 		if err != nil {
 			return nil, err
 		}
-		since = 0
-		if i == len(logFiles)-1 &&
-			lastSeq != nil &&
-			(*lastSeq-lf.SeqStart) == dp.eventsPerFile-1 {
-			// There may be more log files to read since the last one was full
-			return lastSeq, nil
+		if lastSeq == nil {
+			return nil, nil
 		}
+		if *lastSeq > last {
+			last = *lastSeq
+		}
+		since = 0
 	}
 
-	return nil, nil
+	return &last, nil
 }
 
 func postDoNotEmit(flags uint32) bool {
@@ -760,6 +788,9 @@ func (dp *DiskPersistence) readEventsFrom(ctx context.Context, since int64, fn s
 	if err != nil {
 		return nil, err
 	}
+	// A long playback reads thousands of log files; without this each one
+	// stays open until the garbage collector finalizes it.
+	defer fi.Close()
 
 	if since != 0 {
 		lastSeq, err := scanForLastSeq(fi, since)
@@ -778,7 +809,10 @@ func (dp *DiskPersistence) readEventsFrom(ctx context.Context, since int64, fn s
 
 	bufr := bufio.NewReader(fi)
 
-	lastSeq := int64(0)
+	// When the cursor is the last event in this file nothing is read below.
+	// Report the cursor as the last seq then, not zero, so PlaybackLogfiles
+	// knows where this file ended.
+	lastSeq := since
 
 	scratch := make([]byte, headerSize)
 	for {
