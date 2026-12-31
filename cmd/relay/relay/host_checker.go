@@ -2,13 +2,16 @@ package relay
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/bluesky-social/indigo/atproto/identity"
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/bluesky-social/indigo/cmd/relay/relay/models"
 	"github.com/bluesky-social/indigo/util/ssrf"
 )
@@ -62,6 +65,35 @@ func (hc *HostClient) CheckHost(ctx context.Context, host string) error {
 		return fmt.Errorf("%w: %w", ErrHostNotPDS, err)
 	}
 	return nil
+}
+
+// InviteCodeRequired reads the host-reported requirement, if the host provides it.
+func (hc *HostClient) InviteCodeRequired(ctx context.Context, host string) (*bool, error) {
+	const maxDescriptionBytes = 64 << 10
+	client := hc.apiClient(host)
+	req := atclient.NewAPIRequest(http.MethodGet, syntax.NSID("com.atproto.server.describeServer"), nil)
+	resp, err := client.Do(ctx, req)
+	if err != nil {
+		return nil, fmt.Errorf("fetch invite-code requirement: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("fetch invite-code requirement: PDS returned HTTP %d", resp.StatusCode)
+	}
+
+	// Limit decoded bytes so compressed responses are subject to the same cap.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDescriptionBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read PDS server description: %w", err)
+	}
+	if len(body) > maxDescriptionBytes {
+		return nil, fmt.Errorf("PDS server description exceeds %d bytes", maxDescriptionBytes)
+	}
+	var description comatproto.ServerDescribeServer_Output
+	if err := json.Unmarshal(body, &description); err != nil {
+		return nil, fmt.Errorf("decode PDS server description: %w", err)
+	}
+	return description.InviteCodeRequired, nil
 }
 
 func (hc *HostClient) FetchAccountStatus(ctx context.Context, ident *identity.Identity) (models.AccountStatus, error) {

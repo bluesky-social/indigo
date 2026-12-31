@@ -26,8 +26,19 @@ import { RELAY_HOST } from "../../constants";
 import { PDS, PDSKey } from "../../models/pds";
 
 import { Switch } from "@headlessui/react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import ConfirmModal from "./ConfirmModal";
+import { inviteCodeLabel, useInviteCodeInfo } from "./useInviteCodeInfo";
+
+function relayAge(firstSeen: string): string {
+  const timestamp = Date.parse(firstSeen);
+  if (!Number.isFinite(timestamp)) return "Unknown";
+  const hours = Math.max(0, Math.floor((Date.now() - timestamp) / 3_600_000));
+  if (hours < 1) return "< 1 hour";
+  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  const days = Math.floor(hours / 24);
+  return `${days} ${days === 1 ? "day" : "days"}`;
+}
 
 function classNames(...classes: string[]) {
   return classes.filter(Boolean).join(" ");
@@ -92,6 +103,7 @@ const Dash: FC<{}> = () => {
     localStorage.getItem("admin_route_token") || ""
   );
   const navigate = useNavigate();
+  const inviteCodes = useInviteCodeInfo(pdsList, pageNum, pageSize, adminToken);
 
   const setAlertWithTimeout = (
     type: NotificationType,
@@ -392,9 +404,6 @@ const Dash: FC<{}> = () => {
         },
         body: JSON.stringify({
           host: pds.Host,
-          per_second: pds.PerSecondEventRate.Max,
-          per_hour: pds.PerHourEventRate.Max,
-          per_day: pds.PerDayEventRate.Max,
           repo_limit: pds.RepoLimit,
         }),
       }
@@ -725,6 +734,40 @@ const Dash: FC<{}> = () => {
                     </span>
                   </a>
                 </th>
+                <th scope="col" className="whitespace-nowrap px-3 py-3.5 text-left text-sm font-semibold text-gray-900" title="Host-reported invite-code requirement">
+                  Invite codes
+                </th>
+                <th
+                  scope="col"
+                  className="px-3 py-3.5 text-right text-sm font-semibold text-gray-900 pr-6 whitespace-nowrap"
+                >
+                  <button
+                    type="button"
+                    title="Time since the relay first listed this host"
+                    className="group inline-flex"
+                    onClick={() => {
+                      setSortField("CreatedAt");
+                      setSortOrder(sortOrder === "asc" ? "desc" : "asc");
+                    }}
+                  >
+                    Relay age
+                    <span
+                      className={`ml-2 flex-none rounded text-gray-400 ${sortField === "CreatedAt"
+                        ? "group-hover:bg-gray-200"
+                        : "invisible group-hover:visible group-focus:visible"
+                        }`}
+                    >
+                      {sortField === "CreatedAt" && sortOrder === "asc" ? (
+                        <ChevronUpIcon className="h-5 w-5" aria-hidden="true" />
+                      ) : (
+                        <ChevronDownIcon
+                          className="h-5 w-5"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </span>
+                  </button>
+                </th>
                 <th
                   scope="col"
                   className="px-3 py-3.5 text-right text-sm font-semibold text-gray-900 pr-6 whitespace-nowrap"
@@ -882,30 +925,6 @@ const Dash: FC<{}> = () => {
                   className="px-3 py-3.5 text-right text-sm font-semibold text-gray-900 pr-6 whitespace-nowrap"
                 >
                   <a href="#" className="group inline-flex">
-                    Events Per Second Limit
-                  </a>
-                </th>
-                <th
-                  scope="col"
-                  className="px-3 py-3.5 text-right text-sm font-semibold text-gray-900 pr-6 whitespace-nowrap"
-                >
-                  <a href="#" className="group inline-flex">
-                    Per Hour Limit
-                  </a>
-                </th>
-                <th
-                  scope="col"
-                  className="px-3 py-3.5 text-right text-sm font-semibold text-gray-900 pr-6 whitespace-nowrap"
-                >
-                  <a href="#" className="group inline-flex">
-                    Per Day Limit
-                  </a>
-                </th>
-                <th
-                  scope="col"
-                  className="px-3 py-3.5 text-right text-sm font-semibold text-gray-900 pr-6 whitespace-nowrap"
-                >
-                  <a href="#" className="group inline-flex">
                     Repo Limit
                   </a>
                 </th>
@@ -915,36 +934,6 @@ const Dash: FC<{}> = () => {
                 >
                   <a href="#" className="group inline-flex">
                     Alerts
-                  </a>
-                </th>
-                <th
-                  scope="col"
-                  className="px-3 py-3.5 text-right text-sm font-semibold text-gray-900 pr-6 whitespace-nowrap"
-                >
-                  <a
-                    href="#"
-                    className="group inline-flex"
-                    onClick={() => {
-                      setSortField("CreatedAt");
-                      setSortOrder(sortOrder === "asc" ? "desc" : "asc");
-                    }}
-                  >
-                    First Seen
-                    <span
-                      className={`ml-2 flex-none rounded text-gray-400 ${sortField === "CreatedAt"
-                        ? "group-hover:bg-gray-200"
-                        : "invisible group-hover:visible group-focus:visible"
-                        }`}
-                    >
-                      {sortField === "CreatedAt" && sortOrder === "asc" ? (
-                        <ChevronUpIcon className="h-5 w-5" aria-hidden="true" />
-                      ) : (
-                        <ChevronDownIcon
-                          className="h-5 w-5"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </span>
                   </a>
                 </th>
               </tr>
@@ -961,7 +950,15 @@ const Dash: FC<{}> = () => {
                         {pds.ID}
                       </td>
                       <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-500 text-left">
-                        {pds.Host}
+                        <Link className="text-indigo-700 hover:underline" to={`/pds/${encodeURIComponent(pds.Host)}`}>
+                          {pds.Host}
+                        </Link>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-sm text-gray-700">
+                        {inviteCodeLabel(inviteCodes.get(pds.Host))}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-sm text-gray-700" title={`First listed: ${new Date(pds.CreatedAt).toLocaleString()}`}>
+                        {relayAge(pds.CreatedAt)}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-sm text-gray-400 w-8 pr-6">
                         {pds.HasActiveConnection ? (
@@ -1049,18 +1046,6 @@ const Dash: FC<{}> = () => {
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-sm text-gray-400 text-center w-8 pr-6">
                         {pds.Cursor?.toLocaleString()}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-sm text-gray-400 text-center w-8 pr-6">
-                        {pds.PerSecondEventRate.Max?.toLocaleString()}
-                        /sec
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-sm text-gray-400 text-center w-8 pr-6">
-                        {pds.PerHourEventRate.Max?.toLocaleString()}
-                        /sec
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-sm text-gray-400 text-center w-8 pr-6">
-                        {pds.PerDayEventRate.Max?.toLocaleString()}
-                        /sec
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-sm text-gray-400 text-center w-8 pr-6">
                         <span
@@ -1151,9 +1136,6 @@ const Dash: FC<{}> = () => {
                             />
                           )}
                         </button>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-sm text-gray-400 text-center w-8 pr-6">
-                        {new Date(Date.parse(pds.CreatedAt)).toLocaleString()}
                       </td>
                     </tr>
                   );

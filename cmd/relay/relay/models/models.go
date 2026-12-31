@@ -70,6 +70,20 @@ func (Host) TableName() string {
 	return "host"
 }
 
+// HostQuotaSample records the quota values observed by one relay in an hourly bucket.
+type HostQuotaSample struct {
+	HostID       uint64     `gorm:"primaryKey;autoIncrement:false" json:"hostId"`
+	SampledAt    time.Time  `gorm:"primaryKey;index" json:"sampledAt"`
+	ObservedAt   *time.Time `json:"observedAt,omitempty"`
+	AccountCount int64      `json:"accountCount"`
+	AccountLimit int64      `json:"accountLimit"`
+}
+
+// TableName keeps quota sampling queries independent of GORM naming settings.
+func (HostQuotaSample) TableName() string {
+	return "host_quota_sample"
+}
+
 type AccountStatus string
 
 var (

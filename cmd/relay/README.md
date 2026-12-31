@@ -58,6 +58,11 @@ To wipe all local data (careful!):
 
 There is a basic web dashboard, though it will not be included unless built and copied to a local directory `./public/`. Run `make build-relay-admin-ui`, and then when running the daemon the dashboard will be available at: <http://localhost:2470/dash/>. Paste in the admin key, eg `dummy`.
 
+The PDS list shows host-reported invite-code requirements and the time since this relay first listed each host.
+Select a hostname to review its quota, recent count changes, alert state, and firehose event limits.
+The relay samples counts and limits hourly and retains seven days of history.
+History starts when sampling starts. Count changes reflect what the relay observes, including host moves, rather than PDS sign-ups.
+
 The local admin routes can also be accessed by passing the admin password using HTTP Basic auth (with username `admin`), for example:
 
     http get :2470/admin/pds/list -a admin:dummy
@@ -106,7 +111,7 @@ Some notable configuration env vars:
 - `RELAY_ACCOUNT_LIMIT_ALERT_THRESHOLD`: fraction of a PDS repo limit that triggers an alert; default is `0.80`
 - `RELAY_ACCOUNT_LIMIT_ALERT_INTERVAL`: how often to check for PDS hosts approaching their repo limits, with up to one minute of jitter in either direction; default is `5m`
 - `RELAY_ACCOUNT_LIMIT_ALERT_REPEAT_INTERVAL`: minimum interval between repeat alerts for a host that remains over threshold; default is `6h`
-- `RELAY_ACCOUNT_LIMIT_ALERT_DASHBOARD_URL`: optional absolute URL to include as a relay dashboard button in account-limit alerts
+- `RELAY_ACCOUNT_LIMIT_ALERT_DASHBOARD_URL`: optional absolute dashboard URL, such as `https://relay.example.com/dash`; account-limit alerts link to each affected host's detail page
 - `RELAY_SLACK_ALERT_CHANNEL`: Slack channel ID or name for PDS repo-limit alerts
 - `RELAY_SLACK_ALERT_TOKEN`: Slack bot token with permission to post repo-limit alerts; prefer env configuration over CLI args for secrets
 
@@ -140,7 +145,16 @@ The user and database must already be configured. For example:
     CREATE USER ${username} WITH PASSWORD '${password}';
     GRANT ALL PRIVILEGES ON DATABASE relay TO ${username};
 
-This service currently uses `gorm` to automatically run database migrations as the regular user. There is no support for running database migrations separately under more privileged database user.
+The relay uses GORM to migrate its schema at startup with the configured database user.
+
+For an existing PostgreSQL database, apply [the account-by-host index migration](migrations/account_host_id.postgres.sql) before rolling out the PDS reviewer dashboard.
+Run it with `psql -v ON_ERROR_STOP=1 -f cmd/relay/migrations/account_host_id.postgres.sql` against the relay database as the table owner.
+Run it outside a transaction and wait for it to finish before upgrading the relay.
+For a new database, let the relay create the schema first, then apply the migration before using the reviewer dashboard at scale.
+
+Verify the index with `SELECT indisvalid FROM pg_index WHERE indexrelid = 'idx_account_host_id'::regclass;` in the relay schema.
+If the build was interrupted and leaves an invalid index, rebuild it with `REINDEX INDEX CONCURRENTLY idx_account_host_id` outside a transaction before rollout.
+The relay does not build this index at PostgreSQL startup; SQLite still creates it automatically.
 
 ### Docker
 
