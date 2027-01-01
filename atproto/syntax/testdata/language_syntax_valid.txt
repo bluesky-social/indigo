@@ -16,3 +16,7 @@ i-navajo
 # https://github.com/sebinsua/ietf-language-tag-regex/blob/master/test.js
 de-CH-1901
 qaa-Qaaa-QM-x-southern
+
+# private-use only
+X-fr-CH
+x-fr-CH

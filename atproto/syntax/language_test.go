@@ -48,3 +48,15 @@ func TestInteropLanguagesInvalid(t *testing.T) {
 	}
 	assert.NoError(scanner.Err())
 }
+
+func TestLanguagePrivateUse(t *testing.T) {
+	assert := assert.New(t)
+	for _, s := range []string{"x-fr-CH", "X-fr-CH", "x-a"} {
+		_, err := ParseLanguage(s)
+		assert.NoError(err, s)
+	}
+	for _, s := range []string{"x", "X", "x-", "x--a"} {
+		_, err := ParseLanguage(s)
+		assert.Error(err, s)
+	}
+}
