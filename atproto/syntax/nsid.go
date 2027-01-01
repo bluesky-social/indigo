@@ -24,11 +24,8 @@ func ParseNSID(raw string) (NSID, error) {
 	}
 
 	tld, rest, ok := strings.Cut(raw, ".")
-	if !isValidDomainPart(tld) {
-		return "", errors.New("NSID domain syntax not valid")
-	}
-	if digitChars.matches(tld[0:1]) {
-		return "", errors.New("NSID domain syntax not valid")
+	if !isValidDomainTLD(tld) {
+		return "", errors.New("NSID domain TLD syntax not valid")
 	}
 	if !ok {
 		return "", errors.New("NSID has too few segments")
@@ -57,22 +54,7 @@ func ParseNSID(raw string) (NSID, error) {
 	return NSID(raw), nil
 }
 
-var digitChars = newCharset(asciiDigit)
-var dnsPartChars = newCharset(asciiLower, asciiUpper, asciiDigit, "-")
 var nsidNameChars = newCharset(asciiLower, asciiUpper, asciiDigit)
-
-func isValidDomainPart(raw string) bool {
-	if raw == "" || len(raw) > 63 {
-		return false
-	}
-	if raw[0] == '-' || raw[len(raw)-1] == '-' {
-		return false
-	}
-	if !dnsPartChars.matches(raw) {
-		return false
-	}
-	return true
-}
 
 func isValidNSIDName(raw string) bool {
 	if raw == "" || len(raw) > 63 {

@@ -2,7 +2,6 @@ package syntax
 
 import (
 	"errors"
-	"fmt"
 	"regexp"
 	"strings"
 )
@@ -28,8 +27,27 @@ func ParseHandle(raw string) (Handle, error) {
 	if len(raw) > 253 {
 		return "", errors.New("handle is too long (253 chars max)")
 	}
-	if !handleRegex.MatchString(raw) {
-		return "", fmt.Errorf("handle syntax didn't validate via regex: %s", raw)
+
+	part, rest, ok := strings.Cut(raw, ".")
+	if !isValidDomainPart(part) {
+		return "", errors.New("handle hostname syntax not valid")
+	}
+	if !ok {
+		return "", errors.New("handle has too few segments")
+	}
+
+	for {
+		part, rest, ok = strings.Cut(rest, ".")
+		if ok {
+			if !isValidDomainPart(part) {
+				return "", errors.New("handle hostname syntax not valid")
+			}
+		} else {
+			if !isValidDomainTLD(part) {
+				return "", errors.New("handle hostname TLD syntax not valid")
+			}
+			break
+		}
 	}
 	return Handle(raw), nil
 }
