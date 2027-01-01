@@ -28,7 +28,7 @@ type TapServer struct {
 }
 
 func NewTapServer(logger *slog.Logger, db *gorm.DB, outbox *Outbox, idDir identity.Directory, firehose *FirehoseProcessor, crawler *Crawler, config *TapConfig) *TapServer {
-	return &TapServer{
+	ts := &TapServer{
 		logger:        logger.With("component", "server"),
 		db:            db,
 		outbox:        outbox,
@@ -37,9 +37,8 @@ func NewTapServer(logger *slog.Logger, db *gorm.DB, outbox *Outbox, idDir identi
 		firehose:      firehose,
 		crawler:       crawler,
 	}
-}
 
-func (ts *TapServer) Start(address string) error {
+	// Build the echo instance here so Start and Shutdown only read ts.echo.
 	ts.echo = echo.New()
 	ts.echo.HideBanner = true
 	ts.echo.HidePort = true // silence http server started on [::]:port log line
@@ -63,6 +62,10 @@ func (ts *TapServer) Start(address string) error {
 	ts.echo.GET("/stats/outbox-buffer", ts.handleStatsOutboxBuffer)
 	ts.echo.GET("/stats/resync-buffer", ts.handleStatsResyncBuffer)
 	ts.echo.GET("/stats/cursors", ts.handleStatsCursors)
+	return ts
+}
+
+func (ts *TapServer) Start(address string) error {
 	return ts.echo.Start(address)
 }
 
