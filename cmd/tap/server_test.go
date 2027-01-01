@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -129,4 +130,12 @@ func TestStatsResyncBuffer(t *testing.T) {
 	var body map[string]int64
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 	assert.Equal(t, int64(2), body["resync_buffer"])
+}
+
+func TestTapServerStartShutdownRace(t *testing.T) {
+	te := newTestEnv(t, testEnvOpts{
+		outboxMode: OutboxModeFireAndForget,
+	})
+
+	require.NoError(t, te.server.Shutdown(context.Background()))
 }
