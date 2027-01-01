@@ -51,6 +51,10 @@ func init() {
 func (sm *signingMethodAtproto) Verify(signingString string, sig []byte, key any) error {
 	pub, ok := key.(atcrypto.PublicKey)
 	if !ok {
+		// this method replaces the library's ES256 for the whole process, so pass other key types on to it
+		if sm.alg == jwt.SigningMethodES256.Alg() {
+			return jwt.SigningMethodES256.Verify(signingString, sig, key)
+		}
 		return jwt.ErrInvalidKeyType
 	}
 
@@ -69,6 +73,10 @@ func (sm *signingMethodAtproto) Verify(signingString string, sig []byte, key any
 func (sm *signingMethodAtproto) Sign(signingString string, key any) ([]byte, error) {
 	priv, ok := key.(atcrypto.PrivateKey)
 	if !ok {
+		// this method replaces the library's ES256 for the whole process, so pass other key types on to it
+		if sm.alg == jwt.SigningMethodES256.Alg() {
+			return jwt.SigningMethodES256.Sign(signingString, key)
+		}
 		return nil, jwt.ErrInvalidKeyType
 	}
 
