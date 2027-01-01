@@ -24,6 +24,8 @@ func Base32Sort() *base32.Encoding {
 // Syntax specification: https://atproto.com/specs/record-key
 type TID string
 
+var tidFirstChars = newCharset("234567abcdefghij")
+var tidChars = newCharset(Base32SortAlphabet)
 var tidRegex = regexp.MustCompile(`^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$`)
 
 func ParseTID(raw string) (TID, error) {
@@ -33,8 +35,11 @@ func ParseTID(raw string) (TID, error) {
 	if len(raw) != 13 {
 		return "", errors.New("TID is wrong length (expected 13 chars)")
 	}
-	if !tidRegex.MatchString(raw) {
-		return "", errors.New("TID syntax didn't validate via regex")
+	if !tidFirstChars.matches(raw[0:1]) {
+		return "", errors.New("TID does not match allowed characters")
+	}
+	if !tidChars.matches(raw[1:]) {
+		return "", errors.New("TID does not match allowed characters")
 	}
 	return TID(raw), nil
 }
