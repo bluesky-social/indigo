@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
+
+var uriRegex = regexp.MustCompile(`^[a-z][a-z.-]{0,80}:[[:graph:]]+$`)
 
 func TestInteropURIsValid(t *testing.T) {
 	assert := assert.New(t)
@@ -47,4 +50,27 @@ func TestInteropURIsInvalid(t *testing.T) {
 		assert.Error(err)
 	}
 	assert.NoError(scanner.Err())
+}
+
+func BenchmarkParseURI(b *testing.B) {
+	val := "https://atbin.dev"
+
+	b.ReportAllocs()
+	for range b.N {
+		_, err := ParseURI(val)
+		if err != nil {
+			b.Fail()
+		}
+	}
+}
+
+func FuzzParseURI(f *testing.F) {
+
+	f.Add("https://atbin.dev")
+	f.Add("at://did:plc:kkwbptoqrj4yu7hgoey6onam/dev.atbin.record/3n47udu5e2r22")
+	f.Add("did:plc:kkwbptoqrj4yu7hgoey6onam")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		_, _ = ParseURI(s)
+	})
 }

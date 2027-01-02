@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
+
+var spaceuriRegex = regexp.MustCompile(`^at:space\/(?P<authority>[a-zA-Z0-9._:%-]+)\/(?P<stype>[a-zA-Z0-9.-]+)\/(?P<skey>[a-zA-Z0-9_~.:-]{1,512})(\/(?P<repo>[a-zA-Z0-9._:%-]+)(\/(?P<collection>[a-zA-Z0-9-.]+)(\/(?P<rkey>[a-zA-Z0-9_~.:-]{1,512}))?)?)?$`)
 
 func TestSpaceURIBasic(t *testing.T) {
 	assert := assert.New(t)
@@ -101,6 +104,38 @@ func TestSpaceURINoPanic(t *testing.T) {
 		_ = bad.SpaceType()
 		_ = bad.SpaceKey()
 		_ = bad.SpaceRef()
+		_ = bad.Repo()
+		_ = bad.Collection()
+		_ = bad.RecordKey()
 		_ = bad.String()
 	}
+}
+
+func BenchmarkParseSpaceURI(b *testing.B) {
+	val := "at:space/did:plc:735r43lcgemuv2woqpvx3lso/dev.atbin.space/one/did:plc:735r43lcgemuv2woqpvx3lso/dev.atbin.record/valid"
+
+	b.ReportAllocs()
+	for range b.N {
+		_, err := ParseSpaceURI(val)
+		if err != nil {
+			b.Fail()
+		}
+	}
+}
+
+func FuzzParseSpaceURI(f *testing.F) {
+
+	f.Add("at:space/did:plc:735r43lcgemuv2woqpvx3lso/dev.atbin.space/one")
+	f.Add("at:space/did:plc:735r43lcgemuv2woqpvx3lso/dev.atbin.space/one/did:plc:735r43lcgemuv2woqpvx3lso/dev.atbin.record/valid")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		out, _ := ParseSpaceURI(s)
+		_ = out.SpaceAuthority()
+		_ = out.SpaceType()
+		_ = out.SpaceKey()
+		_ = out.SpaceRef()
+		_ = out.Repo()
+		_ = out.Collection()
+		_ = out.RecordKey()
+	})
 }

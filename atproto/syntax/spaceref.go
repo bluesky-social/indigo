@@ -3,11 +3,8 @@ package syntax
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 )
-
-var spacerefRegex = regexp.MustCompile(`^at:space\/(?P<authority>[a-zA-Z0-9._:%-]+)\/(?P<stype>[a-zA-Z0-9.-]+)\/(?P<skey>[a-zA-Z0-9_~.:-]{1,512})$`)
 
 // String type which represents a syntaxtually valid AT space URI referencing a space, with space authority, space type, and space key.
 //
@@ -24,64 +21,97 @@ func ParseSpaceRef(raw string) (SpaceRef, error) {
 	if len(raw) > 8192 {
 		return "", errors.New("Space ref is too long (8192 chars max)")
 	}
-	parts := spacerefRegex.FindStringSubmatch(raw)
-	if parts == nil || parts[0] == "" {
-		return "", errors.New("Space ref syntax didn't validate via regex")
+
+	rest, ok := strings.CutPrefix(raw, "at:space/")
+	if !ok {
+		return "", errors.New("Space Ref prefix did not match 'at:space/'")
 	}
-	// verify authority as a DID
-	_, err := ParseDID(parts[1])
+	authority, rest, ok := strings.Cut(rest, "/")
+	_, err := ParseDID(authority)
 	if err != nil {
-		return "", fmt.Errorf("Space ref authority section not a valid DID: %s", parts[1])
+		return "", fmt.Errorf("Space Ref authority section not a DID: %s", authority)
 	}
-	_, err = ParseNSID(parts[2])
+	if !ok {
+		return "", errors.New("Space Ref missing parts")
+	}
+
+	stype, rest, ok := strings.Cut(rest, "/")
+	_, err = ParseNSID(stype)
 	if err != nil {
-		return "", fmt.Errorf("Space ref second path segment not an NSID: %s", parts[2])
+		return "", fmt.Errorf("Space Ref space-type not a valid NSID: %s", stype)
 	}
-	_, err = ParseRecordKey(parts[3])
+	if !ok {
+		return "", errors.New("Space Ref missing parts")
+	}
+
+	skey, rest, ok := strings.Cut(rest, "/")
+	_, err = ParseRecordKey(skey)
 	if err != nil {
-		return "", fmt.Errorf("Space ref third path segment not a space key (RecordKey): %s", parts[3])
+		return "", fmt.Errorf("Space Ref space-key not valid: %s", skey)
 	}
-	return SpaceRef(raw), nil
+	if !ok {
+		// space-ref size
+		return SpaceRef(raw), nil
+	}
+
+	return "", fmt.Errorf("Space Ref has too many path segments")
 }
 
 // Every valid SpaceRef has a valid DID in the authority position.
 //
 // If this SpaceRef is malformed, returns empty
 func (n SpaceRef) SpaceAuthority() DID {
-	parts := strings.SplitN(string(n), "/", 3)
-	if len(parts) < 2 {
-		// something has gone wrong (would not validate)
+	rest, ok := strings.CutPrefix(string(n), "at:space/")
+	if !ok {
 		return ""
 	}
-	atid, err := ParseDID(parts[1])
+	raw, _, _ := strings.Cut(rest, "/")
+	did, err := ParseDID(raw)
 	if err != nil {
 		return ""
 	}
-	return atid
+	return did
 }
 
 func (n SpaceRef) SpaceType() NSID {
-	parts := strings.SplitN(string(n), "/", 4)
-	if len(parts) < 3 {
-		// something has gone wrong (would not validate)
-		return NSID("")
+	rest, ok := strings.CutPrefix(string(n), "at:space/")
+	if !ok {
+		return ""
 	}
-	nsid, err := ParseNSID(parts[2])
+	// space authority
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+
+	raw, _, _ := strings.Cut(rest, "/")
+	nsid, err := ParseNSID(raw)
 	if err != nil {
-		return NSID("")
+		return ""
 	}
 	return nsid
 }
 
 func (n SpaceRef) SpaceKey() RecordKey {
-	parts := strings.SplitN(string(n), "/", 5)
-	if len(parts) < 4 {
-		// something has gone wrong (would not validate)
-		return RecordKey("")
+	rest, ok := strings.CutPrefix(string(n), "at:space/")
+	if !ok {
+		return ""
 	}
-	rkey, err := ParseRecordKey(parts[3])
+	// space authority
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+	// space type
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+
+	raw, _, _ := strings.Cut(rest, "/")
+	rkey, err := ParseRecordKey(raw)
 	if err != nil {
-		return RecordKey("")
+		return ""
 	}
 	return rkey
 }

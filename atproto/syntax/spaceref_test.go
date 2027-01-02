@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
+
+var spacerefRegex = regexp.MustCompile(`^at:space\/(?P<authority>[a-zA-Z0-9._:%-]+)\/(?P<stype>[a-zA-Z0-9.-]+)\/(?P<skey>[a-zA-Z0-9_~.:-]{1,512})$`)
 
 func TestSpaceRefBasic(t *testing.T) {
 	assert := assert.New(t)
@@ -97,4 +100,28 @@ func TestSpaceRefNoPanic(t *testing.T) {
 		_ = bad.SpaceKey()
 		_ = bad.String()
 	}
+}
+
+func BenchmarkParseSpaceRef(b *testing.B) {
+	val := "at:space/did:plc:735r43lcgemuv2woqpvx3lso/dev.atbin.space/one"
+
+	b.ReportAllocs()
+	for range b.N {
+		_, err := ParseSpaceRef(val)
+		if err != nil {
+			b.Fail()
+		}
+	}
+}
+
+func FuzzParseSpaceRef(f *testing.F) {
+
+	f.Add("at:space/did:plc:735r43lcgemuv2woqpvx3lso/dev.atbin.space/one")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		out, _ := ParseSpaceRef(s)
+		_ = out.SpaceAuthority()
+		_ = out.SpaceType()
+		_ = out.SpaceKey()
+	})
 }

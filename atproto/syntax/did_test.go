@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
+
+var didRegex = regexp.MustCompile(`^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$`)
 
 func TestInteropDIDsValid(t *testing.T) {
 	assert := assert.New(t)
@@ -66,4 +69,27 @@ func TestDIDNoPanic(t *testing.T) {
 		_ = bad.AtIdentifier()
 		_ = bad.AtIdentifier().String()
 	}
+}
+
+func BenchmarkParseDID(b *testing.B) {
+	val := "did:plc:kkwbptoqrj4yu7hgoey6onam"
+	//val := "did:example:123456789abcDEFghi"
+
+	b.ReportAllocs()
+	for range b.N {
+		_, err := ParseDID(val)
+		if err != nil {
+			b.Fail()
+		}
+	}
+}
+
+func FuzzParseDID(f *testing.F) {
+
+	f.Add("did:plc:kkwbptoqrj4yu7hgoey6onam")
+	f.Add("did:web:example.com")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		_, _ = ParseDID(s)
+	})
 }

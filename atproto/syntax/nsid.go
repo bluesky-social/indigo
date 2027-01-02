@@ -2,11 +2,8 @@ package syntax
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 )
-
-var nsidRegex = regexp.MustCompile(`^[a-zA-Z]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+(\.[a-zA-Z]([a-zA-Z0-9]{0,62})?)$`)
 
 // String type which represents a syntaxtually valid Namespace Identifier (NSID), as would pass Lexicon syntax validation.
 //
@@ -22,10 +19,51 @@ func ParseNSID(raw string) (NSID, error) {
 	if len(raw) > 317 {
 		return "", errors.New("NSID is too long (317 chars max)")
 	}
-	if !nsidRegex.MatchString(raw) {
-		return "", errors.New("NSID syntax didn't validate via regex")
+
+	tld, rest, ok := strings.Cut(raw, ".")
+	if !isValidDomainTLD(tld) {
+		return "", errors.New("NSID domain TLD syntax not valid")
+	}
+	if !ok {
+		return "", errors.New("NSID has too few segments")
+	}
+	part, rest, ok := strings.Cut(rest, ".")
+	if !isValidDomainPart(part) {
+		return "", errors.New("NSID domain syntax not valid")
+	}
+	if !ok {
+		return "", errors.New("NSID has too few segments")
+	}
+
+	for {
+		part, rest, ok = strings.Cut(rest, ".")
+		if ok {
+			if !isValidDomainPart(part) {
+				return "", errors.New("NSID domain syntax not valid")
+			}
+		} else {
+			if !isValidNSIDName(part) {
+				return "", errors.New("NSID name syntax not valid")
+			}
+			break
+		}
 	}
 	return NSID(raw), nil
+}
+
+var nsidNameChars = newCharset(asciiLower, asciiUpper, asciiDigit)
+
+func isValidNSIDName(raw string) bool {
+	if raw == "" || len(raw) > 63 {
+		return false
+	}
+	if digitChars.matches(raw[0:1]) {
+		return false
+	}
+	if !nsidNameChars.matches(raw) {
+		return false
+	}
+	return true
 }
 
 // Authority domain name, in regular DNS order, not reversed order, normalized to lower-case.

@@ -2,10 +2,9 @@ package syntax
 
 import (
 	"errors"
-	"regexp"
 )
 
-var recordKeyRegex = regexp.MustCompile(`^[a-zA-Z0-9_~.:-]{1,512}$`)
+var recordKeyChars = newCharset(asciiLower, asciiUpper, asciiDigit, "_~.:-")
 
 // String type which represents a syntaxtually valid RecordKey identifier, as could be included in an AT URI
 //
@@ -24,8 +23,8 @@ func ParseRecordKey(raw string) (RecordKey, error) {
 	if raw == "" || raw == "." || raw == ".." {
 		return "", errors.New("recordkey can not be empty, '.', or '..'")
 	}
-	if !recordKeyRegex.MatchString(raw) {
-		return "", errors.New("recordkey syntax didn't validate via regex")
+	if !recordKeyChars.matches(raw) {
+		return "", errors.New("recordkey does not match allowed characters")
 	}
 	return RecordKey(raw), nil
 }

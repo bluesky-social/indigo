@@ -3,11 +3,8 @@ package syntax
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 )
-
-var spaceuriRegex = regexp.MustCompile(`^at:space\/(?P<authority>[a-zA-Z0-9._:%-]+)\/(?P<stype>[a-zA-Z0-9.-]+)\/(?P<skey>[a-zA-Z0-9_~.:-]{1,512})(\/(?P<repo>[a-zA-Z0-9._:%-]+)(\/(?P<collection>[a-zA-Z0-9-.]+)(\/(?P<rkey>[a-zA-Z0-9_~.:-]{1,512}))?)?)?$`)
 
 // String type which represents a syntaxtually valid AT space URI referencing at least a space ("space ref"), and possibly an author repository, collection, and record.
 //
@@ -20,124 +17,229 @@ func ParseSpaceURI(raw string) (SpaceURI, error) {
 	if len(raw) > 8192 {
 		return "", errors.New("Space URI is too long (8192 chars max)")
 	}
-	parts := spaceuriRegex.FindStringSubmatch(raw)
-	if parts == nil || parts[0] == "" {
-		return "", errors.New("Space URI syntax didn't validate via regex")
+
+	rest, ok := strings.CutPrefix(raw, "at:space/")
+	if !ok {
+		return "", errors.New("Space URI prefix did not match 'at:space/'")
 	}
-	// verify authority as a DID
-	_, err := ParseDID(parts[1])
+	authority, rest, ok := strings.Cut(rest, "/")
+	_, err := ParseDID(authority)
 	if err != nil {
-		return "", fmt.Errorf("Space URI authority section not a valid DID: %s", parts[1])
+		return "", fmt.Errorf("Space URI authority section not a DID: %s", authority)
 	}
-	_, err = ParseNSID(parts[2])
-	if err != nil {
-		return "", fmt.Errorf("Space URI second path segment not an NSID: %s", parts[2])
-	}
-	_, err = ParseRecordKey(parts[3])
-	if err != nil {
-		return "", fmt.Errorf("Space URI third path segment not a space key (RecordKey): %s", parts[3])
+	if !ok {
+		return "", errors.New("Space URI missing parts")
 	}
 
-	if len(parts) >= 6 && parts[5] != "" {
-		_, err := ParseDID(parts[5])
-		if err != nil {
-			return "", fmt.Errorf("Space URI fourth path segment not DID: %s", parts[5])
-		}
+	stype, rest, ok := strings.Cut(rest, "/")
+	_, err = ParseNSID(stype)
+	if err != nil {
+		return "", fmt.Errorf("Space URI space-type not a valid NSID: %s", stype)
 	}
-	if len(parts) >= 8 && parts[7] != "" {
-		_, err := ParseNSID(parts[7])
-		if err != nil {
-			return "", fmt.Errorf("Space URI fifth path segment not an NSID: %s", parts[7])
-		}
+	if !ok {
+		return "", errors.New("Space URI missing parts")
 	}
-	if len(parts) >= 10 && parts[9] != "" {
-		_, err := ParseRecordKey(parts[9])
-		if err != nil {
-			return "", fmt.Errorf("Space URI sixth path segment not a RecordKey: %s", parts[9])
-		}
+
+	skey, rest, ok := strings.Cut(rest, "/")
+	_, err = ParseRecordKey(skey)
+	if err != nil {
+		return "", fmt.Errorf("Space URI space-key not valid: %s", skey)
 	}
-	return SpaceURI(raw), nil
+	if !ok {
+		// space-ref size
+		return SpaceURI(raw), nil
+	}
+
+	repo, rest, ok := strings.Cut(rest, "/")
+	_, err = ParseDID(repo)
+	if err != nil {
+		return "", fmt.Errorf("Space URI repo account not a valid DID: %s", repo)
+	}
+	if !ok {
+		return "", errors.New("Space URI missing parts")
+	}
+
+	collection, rest, ok := strings.Cut(rest, "/")
+	_, err = ParseNSID(collection)
+	if err != nil {
+		return "", fmt.Errorf("Space URI collection not a valid NSID: %s", collection)
+	}
+	if !ok {
+		return "", errors.New("Space URI missing parts")
+	}
+
+	rkey, rest, ok := strings.Cut(rest, "/")
+	_, err = ParseRecordKey(rkey)
+	if err != nil {
+		return "", fmt.Errorf("Space URI record-key not valid: %s", rkey)
+	}
+	if !ok {
+		// full space record ref
+		return SpaceURI(raw), nil
+	}
+
+	return "", fmt.Errorf("Space URI has too many path segments")
 }
 
 // Every valid SpaceURI has a valid DID in the authority position.
 //
 // If this SpaceURI is malformed, returns empty
 func (n SpaceURI) SpaceAuthority() DID {
-	parts := strings.SplitN(string(n), "/", 3)
-	if len(parts) < 2 {
-		// something has gone wrong (would not validate)
+	rest, ok := strings.CutPrefix(string(n), "at:space/")
+	if !ok {
 		return ""
 	}
-	atid, err := ParseDID(parts[1])
+	raw, _, _ := strings.Cut(rest, "/")
+	did, err := ParseDID(raw)
 	if err != nil {
 		return ""
 	}
-	return atid
+	return did
 }
 
 // Returns a valid NSID if there is one in the appropriate part of the path, otherwise empty.
 func (n SpaceURI) SpaceType() NSID {
-	parts := strings.SplitN(string(n), "/", 4)
-	if len(parts) < 3 {
-		// something has gone wrong (would not validate)
-		return NSID("")
+	rest, ok := strings.CutPrefix(string(n), "at:space/")
+	if !ok {
+		return ""
 	}
-	nsid, err := ParseNSID(parts[2])
+	// space authority
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+
+	raw, _, _ := strings.Cut(rest, "/")
+	nsid, err := ParseNSID(raw)
 	if err != nil {
-		return NSID("")
+		return ""
 	}
 	return nsid
 }
 
 func (n SpaceURI) SpaceKey() RecordKey {
-	parts := strings.SplitN(string(n), "/", 5)
-	if len(parts) < 4 {
-		// something has gone wrong (would not validate)
-		return RecordKey("")
+	rest, ok := strings.CutPrefix(string(n), "at:space/")
+	if !ok {
+		return ""
 	}
-	rkey, err := ParseRecordKey(parts[3])
+	// space authority
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+	// space type
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+
+	raw, _, _ := strings.Cut(rest, "/")
+	rkey, err := ParseRecordKey(raw)
 	if err != nil {
-		return RecordKey("")
+		return ""
 	}
 	return rkey
 }
 
 func (n SpaceURI) Repo() DID {
-	parts := strings.SplitN(string(n), "/", 6)
-	if len(parts) < 5 {
-		// something has gone wrong (would not validate)
-		return DID("")
+	rest, ok := strings.CutPrefix(string(n), "at:space/")
+	if !ok {
+		return ""
 	}
-	did, err := ParseDID(parts[4])
+	// space authority
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+	// space type
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+	// space key
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+
+	raw, _, _ := strings.Cut(rest, "/")
+	did, err := ParseDID(raw)
 	if err != nil {
-		return DID("")
+		return ""
 	}
 	return did
 }
 
 // Returns a valid NSID if there is one in the appropriate part of the path, otherwise empty.
 func (n SpaceURI) Collection() NSID {
-	parts := strings.SplitN(string(n), "/", 7)
-	if len(parts) < 6 {
-		// something has gone wrong (would not validate)
-		return NSID("")
+	rest, ok := strings.CutPrefix(string(n), "at:space/")
+	if !ok {
+		return ""
 	}
-	nsid, err := ParseNSID(parts[5])
+	// space authority
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+	// space type
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+	// space key
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+	// repo
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+
+	raw, _, _ := strings.Cut(rest, "/")
+	nsid, err := ParseNSID(raw)
 	if err != nil {
-		return NSID("")
+		return ""
 	}
 	return nsid
 }
 
 func (n SpaceURI) RecordKey() RecordKey {
-	parts := strings.SplitN(string(n), "/", 8)
-	if len(parts) < 7 {
-		// something has gone wrong (would not validate)
-		return RecordKey("")
+	rest, ok := strings.CutPrefix(string(n), "at:space/")
+	if !ok {
+		return ""
 	}
-	rkey, err := ParseRecordKey(parts[6])
+	// space authority
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+	// space type
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+	// space key
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+	// repo
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+	// collection
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+
+	raw, _, _ := strings.Cut(rest, "/")
+	rkey, err := ParseRecordKey(raw)
 	if err != nil {
-		return RecordKey("")
+		return ""
 	}
 	return rkey
 }

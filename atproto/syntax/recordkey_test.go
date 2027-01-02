@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
+
+var recordKeyRegex = regexp.MustCompile(`^[a-zA-Z0-9_~.:-]{1,512}$`)
 
 func TestInteropRecordKeysValid(t *testing.T) {
 	assert := assert.New(t)
@@ -54,4 +57,25 @@ func TestRecordKeyNoPanic(t *testing.T) {
 		bad := RecordKey(s)
 		_ = bad.String()
 	}
+}
+
+func BenchmarkParseRecordKey(b *testing.B) {
+	val := "3n47t2m4k3g22"
+
+	b.ReportAllocs()
+	for range b.N {
+		_, err := ParseRecordKey(val)
+		if err != nil {
+			b.Fail()
+		}
+	}
+}
+
+func FuzzParseRecordKey(f *testing.F) {
+
+	f.Add("3n47t2m4k3g22")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		_, _ = ParseRecordKey(s)
+	})
 }

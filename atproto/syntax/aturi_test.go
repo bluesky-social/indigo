@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
+
+var aturiRegex = regexp.MustCompile(`^at:\/\/(?P<authority>[a-zA-Z0-9._:%-]+)(\/(?P<collection>[a-zA-Z0-9-.]+)(\/(?P<rkey>[a-zA-Z0-9_~.:-]{1,512}))?)?$`)
 
 func TestInteropATURIsValid(t *testing.T) {
 	assert := assert.New(t)
@@ -119,4 +122,43 @@ func TestATURINoPanic(t *testing.T) {
 		_ = bad.String()
 		_ = bad.Path()
 	}
+}
+
+func BenchmarkParseATURI(b *testing.B) {
+	val := "at://did:plc:kkwbptoqrj4yu7hgoey6onam/dev.atbin.record/3n47udu5e2r22"
+
+	b.ReportAllocs()
+	for range b.N {
+		_, err := ParseATURI(val)
+		if err != nil {
+			b.Fail()
+		}
+	}
+}
+
+func BenchmarkComponentsATURI(b *testing.B) {
+	val := ATURI("at://did:plc:kkwbptoqrj4yu7hgoey6onam/dev.atbin.record/3n47udu5e2r22")
+
+	b.ReportAllocs()
+	for range b.N {
+		_ = val.Authority()
+		_ = val.Collection()
+		_ = val.RecordKey()
+		//_ = val.Path()
+	}
+}
+
+func FuzzParseATURI(f *testing.F) {
+
+	f.Add("at://did:plc:kkwbptoqrj4yu7hgoey6onam/dev.atbin.record/3n47udu5e2r22")
+	f.Add("at://did:abc:123/io.nsid.someFunc/record-KEY")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		out, _ := ParseATURI(s)
+		_ = out.Authority()
+		_ = out.Collection()
+		_ = out.RecordKey()
+		_ = out.Normalize()
+		_ = out.Path()
+	})
 }

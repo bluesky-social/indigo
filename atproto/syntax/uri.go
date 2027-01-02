@@ -2,10 +2,11 @@ package syntax
 
 import (
 	"errors"
-	"regexp"
+	"strings"
 )
 
-var uriRegex = regexp.MustCompile(`^[a-z][a-z.-]{0,80}:[[:graph:]]+$`)
+var uriSchemeChars = newCharset(asciiLower, ".-")
+var uriChars = newCharset(asciiLower, asciiUpper, asciiDigit, "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
 
 // Represents an arbitrary URI in string format, as would pass Lexicon syntax validation.
 //
@@ -21,9 +22,28 @@ func ParseURI(raw string) (URI, error) {
 	if len(raw) > 8192 {
 		return "", errors.New("URI is too long (8192 chars max)")
 	}
-	if !uriRegex.MatchString(raw) {
-		return "", errors.New("URI syntax didn't validate via regex")
+
+	scheme, rest, ok := strings.Cut(raw, ":")
+	if scheme == "" {
+		return "", errors.New("URI scheme is empty")
 	}
+	if len(scheme) > 80 {
+		return "", errors.New("URI scheme is too long")
+	}
+	if !uriSchemeChars.matches(scheme) {
+		return "", errors.New("URI scheme does not match allowed characters")
+	}
+	if scheme[0:1] == "." || scheme[0:1] == "-" {
+		return "", errors.New("URI scheme does not match allowed characters")
+	}
+	if !ok || rest == "" {
+		return "", errors.New("URI is empty after scheme")
+	}
+
+	if !uriChars.matches(rest) {
+		return "", errors.New("URI does not match allowed characters")
+	}
+
 	return URI(raw), nil
 }
 

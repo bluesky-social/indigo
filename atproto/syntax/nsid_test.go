@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
+
+var nsidRegex = regexp.MustCompile(`^[a-zA-Z]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+(\.[a-zA-Z]([a-zA-Z0-9]{0,62})?)$`)
 
 func TestInteropNSIDsValid(t *testing.T) {
 	assert := assert.New(t)
@@ -73,4 +76,25 @@ func TestNSIDNoPanic(t *testing.T) {
 		_ = bad.Name()
 		_ = bad.Normalize()
 	}
+}
+
+func BenchmarkParseNSID(b *testing.B) {
+	val := "dev.atbin.record"
+
+	b.ReportAllocs()
+	for range b.N {
+		_, err := ParseNSID(val)
+		if err != nil {
+			b.Fail()
+		}
+	}
+}
+
+func FuzzParseNSID(f *testing.F) {
+
+	f.Add("dev.atbin.record")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		_, _ = ParseNSID(s)
+	})
 }

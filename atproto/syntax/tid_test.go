@@ -4,11 +4,14 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"regexp"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 )
+
+var tidRegex = regexp.MustCompile(`^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$`)
 
 func TestInteropTIDsValid(t *testing.T) {
 	assert := assert.New(t)
@@ -128,4 +131,33 @@ func TestTIDClock(t *testing.T) {
 		assert.Greater(next, last)
 		last = next
 	}
+}
+
+func BenchmarkTIDClock_Next(b *testing.B) {
+	b.ReportAllocs()
+	clock := NewTIDClock(1)
+	for b.Loop() {
+		_ = clock.Next()
+	}
+}
+
+func BenchmarkParseTID(b *testing.B) {
+	val := "3kao2cl6lyj2p"
+
+	b.ReportAllocs()
+	for range b.N {
+		_, err := ParseTID(val)
+		if err != nil {
+			b.Fail()
+		}
+	}
+}
+
+func FuzzParseTID(f *testing.F) {
+
+	f.Add("3kao2cl6lyj2p")
+
+	f.Fuzz(func(t *testing.T, s string) {
+		_, _ = ParseTID(s)
+	})
 }

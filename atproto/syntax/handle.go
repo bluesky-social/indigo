@@ -2,17 +2,11 @@ package syntax
 
 import (
 	"errors"
-	"fmt"
-	"regexp"
 	"strings"
 )
 
-var (
-	handleRegex = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
-
-	// special handle string constant indicating that handle resolution failed
-	HandleInvalid = Handle("handle.invalid")
-)
+// special handle string constant indicating that handle resolution failed
+var HandleInvalid = Handle("handle.invalid")
 
 // String type which represents a syntaxtually valid handle identifier, as would pass Lexicon syntax validation.
 //
@@ -28,8 +22,27 @@ func ParseHandle(raw string) (Handle, error) {
 	if len(raw) > 253 {
 		return "", errors.New("handle is too long (253 chars max)")
 	}
-	if !handleRegex.MatchString(raw) {
-		return "", fmt.Errorf("handle syntax didn't validate via regex: %s", raw)
+
+	part, rest, ok := strings.Cut(raw, ".")
+	if !isValidDomainPart(part) {
+		return "", errors.New("handle hostname syntax not valid")
+	}
+	if !ok {
+		return "", errors.New("handle has too few segments")
+	}
+
+	for {
+		part, rest, ok = strings.Cut(rest, ".")
+		if ok {
+			if !isValidDomainPart(part) {
+				return "", errors.New("handle hostname syntax not valid")
+			}
+		} else {
+			if !isValidDomainTLD(part) {
+				return "", errors.New("handle hostname TLD syntax not valid")
+			}
+			break
+		}
 	}
 	return Handle(raw), nil
 }
@@ -53,8 +66,16 @@ func (h Handle) AllowedTLD() bool {
 }
 
 func (h Handle) TLD() string {
-	parts := strings.Split(string(h.Normalize()), ".")
-	return parts[len(parts)-1]
+	part, rest, ok := strings.Cut(string(h), ".")
+	if !ok {
+		return strings.ToLower(part)
+	}
+	for {
+		part, rest, ok = strings.Cut(rest, ".")
+		if !ok {
+			return strings.ToLower(part)
+		}
+	}
 }
 
 // Is this the special "handle.invalid" handle?
