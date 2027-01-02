@@ -118,6 +118,10 @@ func HandleRepoStream(ctx context.Context, con *websocket.Conn, sched Scheduler,
 	defer sched.Shutdown()
 
 	remoteAddr := con.RemoteAddr().String()
+	skipFrame := func(stage string, err error) {
+		eventsSkippedFromStreamCounter.WithLabelValues(remoteAddr, stage).Inc()
+		log.Warn("skipping malformed stream frame", "stage", stage, "err", err)
+	}
 
 	go func() {
 		t := time.NewTicker(time.Second * 30)
@@ -184,11 +188,9 @@ func HandleRepoStream(ctx context.Context, con *websocket.Conn, sched Scheduler,
 			return fmt.Errorf("con err at read: %w", err)
 		}
 
-		switch mt {
-		default:
-			return fmt.Errorf("expected binary message from subscription endpoint")
-		case websocket.BinaryMessage:
-			// ok
+		if mt != websocket.BinaryMessage {
+			skipFrame("message_type", fmt.Errorf("expected binary message from subscription endpoint, got %d", mt))
+			continue
 		}
 
 		ir.r = rawReader
@@ -197,7 +199,8 @@ func HandleRepoStream(ctx context.Context, con *websocket.Conn, sched Scheduler,
 
 		var header EventHeader
 		if err := header.UnmarshalCBOR(cr); err != nil {
-			return fmt.Errorf("reading header: %w", err)
+			skipFrame("header", err)
+			continue
 		}
 
 		eventsFromStreamCounter.WithLabelValues(remoteAddr).Inc()
@@ -208,7 +211,8 @@ func HandleRepoStream(ctx context.Context, con *websocket.Conn, sched Scheduler,
 			case "#commit":
 				var evt comatproto.SyncSubscribeRepos_Commit
 				if err := evt.UnmarshalCBOR(cr); err != nil {
-					return fmt.Errorf("reading repoCommit event: %w", err)
+					skipFrame("repoCommit", err)
+					continue
 				}
 
 				if evt.Seq < lastSeq {
@@ -225,7 +229,8 @@ func HandleRepoStream(ctx context.Context, con *websocket.Conn, sched Scheduler,
 			case "#sync":
 				var evt comatproto.SyncSubscribeRepos_Sync
 				if err := evt.UnmarshalCBOR(cr); err != nil {
-					return fmt.Errorf("reading repoSync event: %w", err)
+					skipFrame("repoSync", err)
+					continue
 				}
 
 				if evt.Seq < lastSeq {
@@ -242,7 +247,8 @@ func HandleRepoStream(ctx context.Context, con *websocket.Conn, sched Scheduler,
 			case "#identity":
 				var evt comatproto.SyncSubscribeRepos_Identity
 				if err := evt.UnmarshalCBOR(cr); err != nil {
-					return err
+					skipFrame("repoIdentity", err)
+					continue
 				}
 
 				if evt.Seq < lastSeq {
@@ -258,7 +264,8 @@ func HandleRepoStream(ctx context.Context, con *websocket.Conn, sched Scheduler,
 			case "#account":
 				var evt comatproto.SyncSubscribeRepos_Account
 				if err := evt.UnmarshalCBOR(cr); err != nil {
-					return err
+					skipFrame("repoAccount", err)
+					continue
 				}
 
 				if evt.Seq < lastSeq {
@@ -275,7 +282,8 @@ func HandleRepoStream(ctx context.Context, con *websocket.Conn, sched Scheduler,
 				// TODO: this might also be a LabelInfo (as opposed to RepoInfo)
 				var evt comatproto.SyncSubscribeRepos_Info
 				if err := evt.UnmarshalCBOR(cr); err != nil {
-					return err
+					skipFrame("repoInfo", err)
+					continue
 				}
 
 				if err := sched.AddWork(ctx, "", &XRPCStreamEvent{
@@ -286,7 +294,8 @@ func HandleRepoStream(ctx context.Context, con *websocket.Conn, sched Scheduler,
 			case "#labels":
 				var evt comatproto.LabelSubscribeLabels_Labels
 				if err := evt.UnmarshalCBOR(cr); err != nil {
-					return fmt.Errorf("reading Labels event: %w", err)
+					skipFrame("labels", err)
+					continue
 				}
 
 				if evt.Seq < lastSeq {
@@ -305,7 +314,8 @@ func HandleRepoStream(ctx context.Context, con *websocket.Conn, sched Scheduler,
 		case EvtKindErrorFrame:
 			var errframe ErrorFrame
 			if err := errframe.UnmarshalCBOR(cr); err != nil {
-				return err
+				skipFrame("errorFrame", err)
+				continue
 			}
 
 			if err := sched.AddWork(ctx, "", &XRPCStreamEvent{
@@ -315,7 +325,8 @@ func HandleRepoStream(ctx context.Context, con *websocket.Conn, sched Scheduler,
 			}
 
 		default:
-			return fmt.Errorf("unrecognized event stream type: %d", header.Op)
+			skipFrame("op", fmt.Errorf("unrecognized event stream type: %d", header.Op))
+			continue
 		}
 
 	}
