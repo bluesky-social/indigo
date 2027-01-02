@@ -2,6 +2,8 @@ package parallel
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 
@@ -10,6 +12,9 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 )
+
+// ErrQueueFull reports that a repo has reached its waiting-event limit.
+var ErrQueueFull = errors.New("parallel scheduler queue full")
 
 // Scheduler is a parallel scheduler that will run work on a fixed number of workers.
 //
@@ -32,11 +37,13 @@ type Scheduler struct {
 	itemsAdded     prometheus.Counter
 	itemsProcessed prometheus.Counter
 	itemsActive    prometheus.Counter
+	itemsRejected  prometheus.Counter
 	workersActive  prometheus.Gauge
 
 	log *slog.Logger
 }
 
+// NewScheduler starts maxC workers and limits each repo to maxQ waiting events.
 func NewScheduler(maxC, maxQ int, ident string, do func(context.Context, *events.XRPCStreamEvent) error) *Scheduler {
 	p := &Scheduler{
 		maxConcurrency: maxC,
@@ -53,6 +60,7 @@ func NewScheduler(maxC, maxQ int, ident string, do func(context.Context, *events
 		itemsAdded:     schedulers.WorkItemsAdded.WithLabelValues(ident, "parallel"),
 		itemsProcessed: schedulers.WorkItemsProcessed.WithLabelValues(ident, "parallel"),
 		itemsActive:    schedulers.WorkItemsActive.WithLabelValues(ident, "parallel"),
+		itemsRejected:  schedulers.WorkItemsRejected.WithLabelValues(ident, "parallel"),
 		workersActive:  schedulers.WorkersActive.WithLabelValues(ident, "parallel"),
 
 		log: slog.Default().With("system", "parallel-scheduler"),
@@ -92,7 +100,6 @@ type consumerTask struct {
 }
 
 func (p *Scheduler) AddWork(ctx context.Context, repo string, val *events.XRPCStreamEvent) error {
-	p.itemsAdded.Inc()
 	t := &consumerTask{
 		repo: repo,
 		val:  val,
@@ -101,12 +108,19 @@ func (p *Scheduler) AddWork(ctx context.Context, repo string, val *events.XRPCSt
 
 	a, ok := p.active[repo]
 	if ok {
+		if len(a) >= p.maxQueue {
+			p.lk.Unlock()
+			p.itemsRejected.Inc()
+			return fmt.Errorf("%w: repo %s has %d queued events", ErrQueueFull, repo, len(a))
+		}
 		p.active[repo] = append(a, t)
+		p.itemsAdded.Inc()
 		p.lk.Unlock()
 		return nil
 	}
 
 	p.active[repo] = []*consumerTask{}
+	p.itemsAdded.Inc()
 	p.lk.Unlock()
 
 	select {
