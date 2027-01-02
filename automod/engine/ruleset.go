@@ -3,6 +3,8 @@ package engine
 import (
 	"bytes"
 	"fmt"
+	"mime"
+	"strings"
 
 	appbsky "github.com/bluesky-social/indigo/api/bsky"
 	lexutil "github.com/bluesky-social/indigo/lex/util"
@@ -20,7 +22,8 @@ type RuleSet struct {
 	RecordDeleteRules []RecordRuleFunc
 	IdentityRules     []IdentityRuleFunc
 	AccountRules      []AccountRuleFunc
-	BlobRules         []BlobRuleFunc
+	BlobRules         []BlobRuleFunc // Require every blob, regardless of its declared type.
+	ImageBlobRules    []BlobRuleFunc // Only process blobs declared as image/*.
 	OzoneEventRules   []OzoneEventRuleFunc
 }
 
@@ -59,7 +62,7 @@ func (r *RuleSet) CallRecordRules(c *RecordContext) error {
 		}
 	}
 	// then blob rules, if any
-	if len(r.BlobRules) == 0 {
+	if len(r.BlobRules) == 0 && len(r.ImageBlobRules) == 0 {
 		return nil
 	}
 	err := r.fetchAndProcessBlobs(c)
@@ -113,6 +116,20 @@ func (r *RuleSet) CallOzoneEventRules(c *OzoneEventContext) error {
 	return nil
 }
 
+// A media range or an explicit unknown type is not a concrete declaration.
+// Keep fetching uncertain blobs even when only image rules are enabled.
+func knownNonImage(declared string) bool {
+	if strings.HasPrefix(declared, "image/") {
+		return false
+	}
+	mediaType, _, err := mime.ParseMediaType(declared)
+	if err != nil || strings.Contains(mediaType, "*") {
+		return false
+	}
+	kind, subtype, ok := strings.Cut(mediaType, "/")
+	return ok && kind != "image" && kind != "unknown" && subtype != "unknown"
+}
+
 // high-level helper for fetching and processing blobs concurrently
 func (r *RuleSet) fetchAndProcessBlobs(c *RecordContext) error {
 
@@ -132,7 +149,9 @@ func (r *RuleSet) fetchAndProcessBlobs(c *RecordContext) error {
 	var wg errgroup.Group
 	wg.SetLimit(concurrency)
 	for _, blob := range blobs {
-		blob := blob
+		if len(r.BlobRules) == 0 && knownNonImage(blob.MimeType) {
+			continue
+		}
 		wg.Go(func() error {
 			data, err := c.fetchBlob(blob)
 			if err != nil {
@@ -148,11 +167,16 @@ func (r *RuleSet) processBlob(c *RecordContext, blob lexutil.LexBlob, data []byt
 
 	// note that this errgroup.Group is *not* bounded: it runs all blob rules in parallel
 	var wg errgroup.Group
-	for _, brf := range r.BlobRules {
-		brf := brf
-		wg.Go(func() error {
-			return brf(c, blob, data)
-		})
+	run := func(rules []BlobRuleFunc) {
+		for _, rule := range rules {
+			wg.Go(func() error {
+				return rule(c, blob, data)
+			})
+		}
+	}
+	run(r.BlobRules)
+	if strings.HasPrefix(blob.MimeType, "image/") {
+		run(r.ImageBlobRules)
 	}
 
 	return wg.Wait()

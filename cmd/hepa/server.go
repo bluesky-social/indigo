@@ -149,11 +149,11 @@ func NewServer(dir identity.Directory, config Config) (*Server, error) {
 	}
 
 	// IMPORTANT: reminder that these are the indigo-edition rules, not production rules
-	extraBlobRules := []automod.BlobRuleFunc{}
+	imageRules := []automod.BlobRuleFunc{}
 	if config.HiveAPIToken != "" && config.RulesetName != "no-hive" {
 		logger.Info("configuring Hive AI image labeler")
 		hc := visual.NewHiveAIClient(config.HiveAPIToken)
-		extraBlobRules = append(extraBlobRules, hc.HiveLabelBlobRule)
+		imageRules = append(imageRules, hc.HiveLabelBlobRule)
 
 		if config.PreScreenHost != "" {
 			psc := visual.NewPreScreenClient(config.PreScreenHost, config.PreScreenToken)
@@ -164,19 +164,20 @@ func NewServer(dir identity.Directory, config Config) (*Server, error) {
 	if config.AbyssHost != "" && config.AbyssPassword != "" {
 		logger.Info("configuring abyss abusive image scanning")
 		ac := visual.NewAbyssClient(config.AbyssHost, config.AbyssPassword, config.RatelimitBypass)
-		extraBlobRules = append(extraBlobRules, ac.AbyssScanBlobRule)
+		imageRules = append(imageRules, ac.AbyssScanBlobRule)
 	}
 
 	var ruleset automod.RuleSet
 	switch config.RulesetName {
 	case "", "default", "no-hive":
 		ruleset = rules.DefaultRules()
-		ruleset.BlobRules = append(ruleset.BlobRules, extraBlobRules...)
+		ruleset.ImageBlobRules = append(ruleset.ImageBlobRules, imageRules...)
 	case "no-blobs":
 		ruleset = rules.DefaultRules()
-		ruleset.BlobRules = []automod.BlobRuleFunc{}
+		ruleset.BlobRules = nil
+		ruleset.ImageBlobRules = nil
 	case "only-blobs":
-		ruleset.BlobRules = extraBlobRules
+		ruleset.ImageBlobRules = imageRules
 	default:
 		return nil, fmt.Errorf("unknown ruleset config: %s", config.RulesetName)
 	}
