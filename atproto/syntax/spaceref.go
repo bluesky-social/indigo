@@ -64,40 +64,57 @@ func ParseSpaceRef(raw string) (SpaceRef, error) {
 //
 // If this SpaceRef is malformed, returns empty
 func (n SpaceRef) SpaceAuthority() DID {
-	parts := strings.SplitN(string(n), "/", 3)
-	if len(parts) < 2 {
-		// something has gone wrong (would not validate)
+	rest, ok := strings.CutPrefix(string(n), "at:space/")
+	if !ok {
 		return ""
 	}
-	atid, err := ParseDID(parts[1])
+	raw, _, _ := strings.Cut(rest, "/")
+	did, err := ParseDID(raw)
 	if err != nil {
 		return ""
 	}
-	return atid
+	return did
 }
 
 func (n SpaceRef) SpaceType() NSID {
-	parts := strings.SplitN(string(n), "/", 4)
-	if len(parts) < 3 {
-		// something has gone wrong (would not validate)
-		return NSID("")
+	rest, ok := strings.CutPrefix(string(n), "at:space/")
+	if !ok {
+		return ""
 	}
-	nsid, err := ParseNSID(parts[2])
+	// space authority
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+
+	raw, _, _ := strings.Cut(rest, "/")
+	nsid, err := ParseNSID(raw)
 	if err != nil {
-		return NSID("")
+		return ""
 	}
 	return nsid
 }
 
 func (n SpaceRef) SpaceKey() RecordKey {
-	parts := strings.SplitN(string(n), "/", 5)
-	if len(parts) < 4 {
-		// something has gone wrong (would not validate)
-		return RecordKey("")
+	rest, ok := strings.CutPrefix(string(n), "at:space/")
+	if !ok {
+		return ""
 	}
-	rkey, err := ParseRecordKey(parts[3])
+	// space authority
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+	// space type
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return ""
+	}
+
+	raw, _, _ := strings.Cut(rest, "/")
+	rkey, err := ParseRecordKey(raw)
 	if err != nil {
-		return RecordKey("")
+		return ""
 	}
 	return rkey
 }

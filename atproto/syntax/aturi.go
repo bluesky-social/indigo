@@ -64,31 +64,42 @@ func (n ATURI) Authority() AtIdentifier {
 	if !ok {
 		return ""
 	}
-	authority, _, _ := strings.Cut(rest, "/")
-	return AtIdentifier(authority)
+	raw, _, _ := strings.Cut(rest, "/")
+	atid, err := ParseAtIdentifier(raw)
+	if err != nil {
+		return ""
+	}
+	return atid
 }
 
 // Returns path segment, without leading slash, as would be used in an atproto repository key. Or empty string if there is no path.
 func (n ATURI) Path() string {
-	parts := strings.SplitN(string(n), "/", 5)
-	if len(parts) < 4 {
-		// something has gone wrong (would not validate)
+	col := n.Collection()
+	if col == "" {
 		return ""
 	}
-	if len(parts) == 4 {
-		return parts[3]
+	rkey := n.RecordKey()
+	if string(rkey) == "" {
+		// TODO: this should probably return empty string, not collection
+		return string(col)
 	}
-	return parts[3] + "/" + parts[4]
+	return string(col) + "/" + string(rkey)
 }
 
 // Returns a valid NSID if there is one in the appropriate part of the path, otherwise empty.
 func (n ATURI) Collection() NSID {
-	parts := strings.SplitN(string(n), "/", 5)
-	if len(parts) < 4 {
-		// something has gone wrong (would not validate)
+	rest, ok := strings.CutPrefix(string(n), "at://")
+	if !ok {
 		return NSID("")
 	}
-	nsid, err := ParseNSID(parts[3])
+	// authority
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return NSID("")
+	}
+
+	raw, _, _ := strings.Cut(rest, "/")
+	nsid, err := ParseNSID(raw)
 	if err != nil {
 		return NSID("")
 	}
@@ -96,12 +107,23 @@ func (n ATURI) Collection() NSID {
 }
 
 func (n ATURI) RecordKey() RecordKey {
-	parts := strings.SplitN(string(n), "/", 6)
-	if len(parts) < 5 {
-		// something has gone wrong (would not validate)
+	rest, ok := strings.CutPrefix(string(n), "at://")
+	if !ok {
 		return RecordKey("")
 	}
-	rkey, err := ParseRecordKey(parts[4])
+	// authority
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return RecordKey("")
+	}
+	// collection
+	_, rest, ok = strings.Cut(rest, "/")
+	if !ok {
+		return RecordKey("")
+	}
+
+	raw, _, _ := strings.Cut(rest, "/")
+	rkey, err := ParseRecordKey(raw)
 	if err != nil {
 		return RecordKey("")
 	}

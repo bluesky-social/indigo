@@ -133,6 +133,18 @@ func BenchmarkParseATURI(b *testing.B) {
 	}
 }
 
+func BenchmarkComponentsATURI(b *testing.B) {
+	val := ATURI("at://did:plc:kkwbptoqrj4yu7hgoey6onam/dev.atbin.record/3n47udu5e2r22")
+
+	b.ReportAllocs()
+	for range b.N {
+		_ = val.Authority()
+		_ = val.Collection()
+		_ = val.RecordKey()
+		//_ = val.Path()
+	}
+}
+
 func FuzzParseATURI(f *testing.F) {
 
 	f.Add("at://did:plc:kkwbptoqrj4yu7hgoey6onam/dev.atbin.record/3n47udu5e2r22")
