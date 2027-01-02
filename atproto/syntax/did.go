@@ -15,13 +15,6 @@ type DID string
 var didMethodChars = newCharset(asciiLower)
 var didIdentChars = newCharset(asciiLower, asciiUpper, asciiDigit, "._:%-")
 
-func isASCIIAlphaNum(c rune) bool {
-	if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
-		return true
-	}
-	return false
-}
-
 func ParseDID(raw string) (DID, error) {
 
 	if raw == "" {

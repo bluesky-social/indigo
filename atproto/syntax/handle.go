@@ -68,7 +68,7 @@ func (h Handle) AllowedTLD() bool {
 func (h Handle) TLD() string {
 	part, rest, ok := strings.Cut(string(h), ".")
 	if !ok {
-		return part
+		return strings.ToLower(part)
 	}
 	for {
 		part, rest, ok = strings.Cut(rest, ".")
@@ -76,7 +76,6 @@ func (h Handle) TLD() string {
 			return strings.ToLower(part)
 		}
 	}
-	return ""
 }
 
 // Is this the special "handle.invalid" handle?
