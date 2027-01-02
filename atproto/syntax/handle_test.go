@@ -63,6 +63,19 @@ func TestHandleNormalize(t *testing.T) {
 	assert.Error(err)
 }
 
+func TestHandleMore(t *testing.T) {
+	assert := assert.New(t)
+
+	assert.Equal("dev", Handle("HANDLE.ATBIN.DEV").TLD())
+	assert.True(Handle("HANDLE.ATBIN.DEV").AllowedTLD())
+	assert.False(Handle("handle.local").AllowedTLD())
+	assert.False(Handle("HANDLE.LOCAL").AllowedTLD())
+	assert.False(Handle("handle.invalid").AllowedTLD())
+	assert.False(Handle("HANDLE.INVALID").AllowedTLD())
+	assert.True(Handle("handle.invalid").IsInvalidHandle())
+	assert.True(Handle("HANDLE.INVALID").IsInvalidHandle())
+}
+
 func TestHandleNoPanic(t *testing.T) {
 	for _, s := range []string{"", ".", ".."} {
 		bad := Handle(s)

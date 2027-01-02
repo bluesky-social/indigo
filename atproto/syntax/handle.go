@@ -78,7 +78,7 @@ func (h Handle) TLD() string {
 	for {
 		part, rest, ok = strings.Cut(rest, ".")
 		if !ok {
-			return part
+			return strings.ToLower(part)
 		}
 	}
 	return ""
