@@ -61,6 +61,9 @@ func (r *Relay) VerifyRepoCommit(ctx context.Context, evt *comatproto.SyncSubscr
 		if op == nil {
 			return nil, fmt.Errorf("nil entry in commit ops")
 		}
+		if (op.Action == "create" || op.Action == "update") && op.Cid == nil {
+			return nil, fmt.Errorf("commit op missing required cid: %s %s", op.Action, op.Path)
+		}
 	}
 
 	// even in lenient/legacy mode (eg, tooBig), we need to verify commit
