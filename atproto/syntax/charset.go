@@ -13,8 +13,8 @@ type charset [256]bool
 func newCharset(sets ...string) charset {
 	var cs charset
 	for _, str := range sets {
-		for _, c := range str {
-			cs[c] = true
+		for i := 0; i < len(str); i++ {
+			cs[str[i]] = true
 		}
 	}
 	return cs
