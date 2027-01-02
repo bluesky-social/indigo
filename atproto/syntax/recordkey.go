@@ -2,11 +2,9 @@ package syntax
 
 import (
 	"errors"
-	"regexp"
 )
 
 var recordKeyChars = newCharset(asciiLower, asciiUpper, asciiDigit, "_~.:-")
-var recordKeyRegex = regexp.MustCompile(`^[a-zA-Z0-9_~.:-]{1,512}$`)
 
 // String type which represents a syntaxtually valid RecordKey identifier, as could be included in an AT URI
 //

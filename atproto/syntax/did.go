@@ -2,7 +2,6 @@ package syntax
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 )
 
@@ -15,7 +14,6 @@ type DID string
 
 var didMethodChars = newCharset(asciiLower)
 var didIdentChars = newCharset(asciiLower, asciiUpper, asciiDigit, "._:%-")
-var didRegex = regexp.MustCompile(`^did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-]$`)
 
 func isASCIIAlphaNum(c rune) bool {
 	if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {

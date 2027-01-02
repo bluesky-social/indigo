@@ -1,11 +1,9 @@
 package syntax
 
-import ()
-
 const (
 	asciiLower = "abcdefghijklmnopqrstuvwxyz"
 	asciiUpper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-	asciiDigit = "1234567890"
+	asciiDigit = "0123456789"
 )
 
 type charset [256]bool

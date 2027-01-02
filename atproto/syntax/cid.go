@@ -2,7 +2,6 @@ package syntax
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 )
 
@@ -14,7 +13,6 @@ import (
 type CID string
 
 var cidChars = newCharset(asciiLower, asciiUpper, asciiDigit, "+=")
-var cidRegex = regexp.MustCompile(`^[a-zA-Z0-9+=]{8,256}$`)
 
 func ParseCID(raw string) (CID, error) {
 	if raw == "" {

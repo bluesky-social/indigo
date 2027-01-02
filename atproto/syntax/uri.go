@@ -2,13 +2,11 @@ package syntax
 
 import (
 	"errors"
-	"regexp"
 	"strings"
 )
 
 var uriSchemeChars = newCharset(asciiLower, ".-")
 var uriChars = newCharset(asciiLower, asciiUpper, asciiDigit, "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
-var uriRegex = regexp.MustCompile(`^[a-z][a-z.-]{0,80}:[[:graph:]]+$`)
 
 // Represents an arbitrary URI in string format, as would pass Lexicon syntax validation.
 //

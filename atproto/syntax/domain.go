@@ -1,7 +1,5 @@
 package syntax
 
-import ()
-
 var digitChars = newCharset(asciiDigit)
 var dnsPartChars = newCharset(asciiLower, asciiUpper, asciiDigit, "-")
 

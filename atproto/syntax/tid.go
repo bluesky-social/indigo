@@ -3,7 +3,6 @@ package syntax
 import (
 	"encoding/base32"
 	"errors"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -26,7 +25,6 @@ type TID string
 
 var tidFirstChars = newCharset("234567abcdefghij")
 var tidChars = newCharset(Base32SortAlphabet)
-var tidRegex = regexp.MustCompile(`^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$`)
 
 func ParseTID(raw string) (TID, error) {
 	if raw == "" {
