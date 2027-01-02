@@ -15,6 +15,11 @@ var WorkItemsProcessed = promauto.NewCounterVec(prometheus.CounterOpts{
 	Help: "Total number of work items processed by the consumer pool",
 }, []string{"pool", "scheduler_type"})
 
+var WorkItemsRejected = promauto.NewCounterVec(prometheus.CounterOpts{
+	Name: "indigo_scheduler_work_items_rejected_total",
+	Help: "Total number of work items rejected because a repo queue was full",
+}, []string{"pool", "scheduler_type"})
+
 var WorkItemsActive = promauto.NewCounterVec(prometheus.CounterOpts{
 	Name: "indigo_scheduler_work_items_active_total",
 	Help: "Total number of work items passed into a worker",
