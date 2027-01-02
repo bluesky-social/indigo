@@ -3,7 +3,9 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -253,4 +255,66 @@ func TestProcessRecordOpPreservesRecordAndBlobRules(t *testing.T) {
 			assert.Empty(t, negate)
 		})
 	}
+}
+
+func TestFetchBlobDropsRatelimitBypassOnCrossHostRedirect(t *testing.T) {
+	const blobCID = "bafkreiehogetyj72v5zl4ytlgsla5e2nirhx65w7q6lxhurjqbuldmpuua"
+	const bypass = "example-bypass-secret"
+	storage := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Empty(t, r.Header.Values("x-ratelimit-bypass"), r.URL.Path)
+		switch r.URL.Path {
+		case "/presigned":
+			http.Redirect(w, r, "/blocks/"+blobCID, http.StatusTemporaryRedirect)
+		case "/blocks/" + blobCID:
+			_, _ = io.WriteString(w, "synthetic image")
+		default:
+			t.Errorf("unexpected storage request: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer storage.Close()
+	pds := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, bypass, r.Header.Get("x-ratelimit-bypass"), r.URL.Path)
+		switch r.URL.Path {
+		case "/xrpc/com.atproto.sync.getBlob":
+			http.Redirect(w, r, "/moved", http.StatusTemporaryRedirect)
+		case "/moved":
+			http.Redirect(w, r, "https://bucket.storage.example.test/presigned", http.StatusTemporaryRedirect)
+		default:
+			t.Errorf("unexpected PDS request: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer pds.Close()
+
+	// fetchBlob only sends the header to https://*.bsky.network, so the test
+	// hostnames are routed to the httptest servers.
+	transport := pds.Client().Transport.(*http.Transport).Clone()
+	transport.TLSClientConfig.ServerName = "example.com" // a name in the httptest certificate
+	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		switch addr {
+		case "pds.example.bsky.network:443":
+			addr = pds.Listener.Addr().String()
+		case "bucket.storage.example.test:443":
+			addr = storage.Listener.Addr().String()
+		default:
+			return nil, fmt.Errorf("unexpected dial: %s", addr)
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+	eng, c, _ := persistFixture(t, "app.bsky.feed.post", existingLabels())
+	eng.BskyClient = atclient.NewAPIClient("https://appview.example.test")
+	eng.BskyClient.Headers.Set("x-ratelimit-bypass", bypass)
+	eng.BlobClient = &http.Client{Transport: transport}
+	c.Account.Identity = &identity.Identity{
+		DID:      syntax.DID(testSubjectDID),
+		Services: map[string]identity.ServiceEndpoint{"atproto_pds": {URL: "https://pds.example.bsky.network"}},
+	}
+	parsedCID, err := cid.Decode(blobCID)
+	require.NoError(t, err)
+
+	data, err := c.fetchBlob(lexutil.LexBlob{Ref: lexutil.LexLink(parsedCID)})
+	require.NoError(t, err)
+	assert.Equal(t, "synthetic image", string(data))
+	assert.Nil(t, eng.BlobClient.CheckRedirect, "the engine's shared client must not be modified")
 }

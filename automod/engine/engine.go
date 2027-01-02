@@ -30,7 +30,7 @@ type Engine struct {
 	Flags     flagstore.FlagStore
 	// unlike the other sub-modules, this field (Notifier) may be nil
 	Notifier Notifier
-	// use to fetch public account metadata from AppView; no auth
+	// used to fetch public account metadata from AppView
 	BskyClient *atclient.APIClient
 	// used to persist moderation actions in ozone moderation service; optional, admin auth
 	OzoneClient *atclient.APIClient
@@ -44,6 +44,8 @@ type Engine struct {
 }
 
 type EngineConfig struct {
+	// Use internal.bsky procedures for profiles and relationships. BskyClient must supply internal auth.
+	UseInternalAppView bool
 	// if enabled, account metadata is not hydrated for every event by default
 	SkipAccountMeta bool
 	// time period within which automod will not re-report an account for the same reasonType

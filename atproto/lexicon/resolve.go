@@ -55,7 +55,7 @@ func ResolveLexiconSchemaFile(ctx context.Context, dir identity.Directory, nsid 
 func resolveLexiconJSON(ctx context.Context, dir identity.Directory, nsid syntax.NSID, httpClient *http.Client) (json.RawMessage, error) {
 
 	// this BaseDirectory is only used for DNS TXT resolution, not HTTP
-	baseDir := identity.BaseDirectory{}
+	baseDir := identity.NewBaseDirectory()
 	did, err := baseDir.ResolveNSID(ctx, nsid)
 	if err != nil {
 		return nil, err

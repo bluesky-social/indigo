@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -76,6 +77,9 @@ func (c *RecordContext) fetchBlob(blob lexutil.LexBlob) ([]byte, error) {
 			Transport: ssrf.PublicOnlyTransport(),
 		}
 	}
+	if req.Header.Get("x-ratelimit-bypass") != "" {
+		client = dropHeaderOnCrossOriginRedirect(client, "x-ratelimit-bypass")
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -95,4 +99,30 @@ func (c *RecordContext) fetchBlob(blob lexutil.LexBlob) ([]byte, error) {
 	}
 
 	return blobBytes, nil
+}
+
+// dropHeaderOnCrossOriginRedirect returns a copy of client that removes header
+// from every redirect to a scheme or host other than the initial request's. A
+// PDS with an S3 blobstore answers getBlob with a redirect to a presigned
+// object storage URL. net/http copies custom headers from the initial request
+// to every hop, and on a host change removes only its own credential headers
+// (Authorization, Cookie, ...). Comparing with the initial request rather than
+// the previous hop keeps the header off later hops on the new host too.
+func dropHeaderOnCrossOriginRedirect(client *http.Client, header string) *http.Client {
+	next := client.CheckRedirect
+	wrapped := *client
+	wrapped.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if initial := via[0].URL; req.URL.Scheme != initial.Scheme || req.URL.Host != initial.Host {
+			req.Header.Del(header)
+		}
+		if next != nil {
+			return next(req, via)
+		}
+		// net/http's default policy, which applies when CheckRedirect is nil
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	return &wrapped
 }

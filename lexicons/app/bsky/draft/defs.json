@@ -90,6 +90,11 @@
           "description": "Self-label values for this post. Effectively content warnings.",
           "refs": ["com.atproto.label.defs#selfLabels"]
         },
+        "topic": {
+          "type": "ref",
+          "ref": "app.bsky.feed.post#topic",
+          "description": "The author-selected topic of the post."
+        },
         "embedImages": {
           "type": "array",
           "items": { "type": "ref", "ref": "#draftEmbedImage" },

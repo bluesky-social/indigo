@@ -79,7 +79,7 @@ func runResolveHandle(ctx context.Context, cmd *cli.Command) error {
 	}
 	slog.Info("valid syntax", "handle", handle)
 
-	d := identity.BaseDirectory{}
+	d := identity.NewBaseDirectory()
 	did, err := d.ResolveHandle(ctx, handle)
 	if err != nil {
 		return err
@@ -102,7 +102,7 @@ func runResolveDID(ctx context.Context, cmd *cli.Command) error {
 	}
 	slog.Info("valid syntax", "did", did)
 
-	d := identity.BaseDirectory{}
+	d := identity.NewBaseDirectory()
 	doc, err := d.ResolveDID(ctx, did)
 	if err != nil {
 		return err

@@ -27,7 +27,7 @@ func (t *FeedPost) MarshalCBOR(w io.Writer) error {
 	}
 
 	cw := cbg.NewCborWriter(w)
-	fieldCount := 10
+	fieldCount := 11
 
 	if t.Embed == nil {
 		fieldCount--
@@ -54,6 +54,10 @@ func (t *FeedPost) MarshalCBOR(w io.Writer) error {
 	}
 
 	if t.Tags == nil {
+		fieldCount--
+	}
+
+	if t.Topic == nil {
 		fieldCount--
 	}
 
@@ -209,6 +213,25 @@ func (t *FeedPost) MarshalCBOR(w io.Writer) error {
 		}
 
 		if err := t.Reply.MarshalCBOR(cw); err != nil {
+			return err
+		}
+	}
+
+	// t.Topic (bsky.FeedPost_Topic) (struct)
+	if t.Topic != nil {
+
+		if len("topic") > 1000000 {
+			return xerrors.Errorf("Value in field \"topic\" was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("topic"))); err != nil {
+			return err
+		}
+		if _, err := cw.WriteString(string("topic")); err != nil {
+			return err
+		}
+
+		if err := t.Topic.MarshalCBOR(cw); err != nil {
 			return err
 		}
 	}
@@ -494,6 +517,26 @@ func (t *FeedPost) UnmarshalCBOR(r io.Reader) (err error) {
 					t.Reply = new(FeedPost_ReplyRef)
 					if err := t.Reply.UnmarshalCBOR(cr); err != nil {
 						return xerrors.Errorf("unmarshaling t.Reply pointer: %w", err)
+					}
+				}
+
+			}
+			// t.Topic (bsky.FeedPost_Topic) (struct)
+		case "topic":
+
+			{
+
+				b, err := cr.ReadByte()
+				if err != nil {
+					return err
+				}
+				if b != cbg.CborNull[0] {
+					if err := cr.UnreadByte(); err != nil {
+						return err
+					}
+					t.Topic = new(FeedPost_Topic)
+					if err := t.Topic.UnmarshalCBOR(cr); err != nil {
+						return xerrors.Errorf("unmarshaling t.Topic pointer: %w", err)
 					}
 				}
 
@@ -1307,6 +1350,106 @@ func (t *FeedPost_TextSlice) UnmarshalCBOR(r io.Reader) (err error) {
 				}
 
 				t.Start = int64(extraI)
+			}
+
+		default:
+			// Field doesn't exist on this type, so ignore it
+			if err := cbg.ScanForLinks(r, func(cid.Cid) {}); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+func (t *FeedPost_Topic) MarshalCBOR(w io.Writer) error {
+	if t == nil {
+		_, err := w.Write(cbg.CborNull)
+		return err
+	}
+
+	cw := cbg.NewCborWriter(w)
+
+	if _, err := cw.Write([]byte{161}); err != nil {
+		return err
+	}
+
+	// t.Value (string) (string)
+	if len("value") > 1000000 {
+		return xerrors.Errorf("Value in field \"value\" was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("value"))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string("value")); err != nil {
+		return err
+	}
+
+	if len(t.Value) > 1000000 {
+		return xerrors.Errorf("Value in field t.Value was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(t.Value))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string(t.Value)); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (t *FeedPost_Topic) UnmarshalCBOR(r io.Reader) (err error) {
+	*t = FeedPost_Topic{}
+
+	cr := cbg.NewCborReader(r)
+
+	maj, extra, err := cr.ReadHeader()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+	}()
+
+	if maj != cbg.MajMap {
+		return fmt.Errorf("cbor input should be of type map")
+	}
+
+	if extra > cbg.MaxLength {
+		return fmt.Errorf("FeedPost_Topic: map struct too large (%d)", extra)
+	}
+
+	n := extra
+
+	nameBuf := make([]byte, 5)
+	for i := uint64(0); i < n; i++ {
+		nameLen, ok, err := cbg.ReadFullStringIntoBuf(cr, nameBuf, 1000000)
+		if err != nil {
+			return err
+		}
+
+		if !ok {
+			// Field doesn't exist on this type, so ignore it
+			if err := cbg.ScanForLinks(cr, func(cid.Cid) {}); err != nil {
+				return err
+			}
+			continue
+		}
+
+		switch string(nameBuf[:nameLen]) {
+		// t.Value (string) (string)
+		case "value":
+
+			{
+				sval, err := cbg.ReadStringWithMax(cr, 1000000)
+				if err != nil {
+					return err
+				}
+
+				t.Value = string(sval)
 			}
 
 		default:
