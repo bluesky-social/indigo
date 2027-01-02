@@ -57,6 +57,7 @@ Tips:
 - `WS /channel`: WebSocket endpoint to receive events
 - `POST /repos/add`: add DIDs to track (triggers backfill of added repos)
 - `POST /repos/remove`: remove DIDs (stops sync, deletes tracked repo metadata. does not delete buffered events in outbox)
+- `GET /repos/list`: list tracked repos, ordered by DID (handle, repo state, repo rev, error, retry count). Paginated with the `limit` (default `500`, max `1000`) and `cursor` query params: pass the returned `cursor` to fetch the next page, until no `cursor` is returned
 - `GET /resolve/:did`: resolve a DID to its DID document
 - `GET /info/:did`: get info about a tracked repo (repo state, repo rev, record count, error, retry count)
 - `GET /stats/repo-count`: get total number of tracked repos

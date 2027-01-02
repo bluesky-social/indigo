@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/bluesky-social/indigo/atproto/auth"
 	"github.com/bluesky-social/indigo/atproto/identity"
@@ -56,6 +58,7 @@ func (ts *TapServer) Start(address string) error {
 	ts.echo.GET("/channel", ts.handleChannelWebsocket)
 	ts.echo.POST("/repos/add", ts.handleAddRepos)
 	ts.echo.POST("/repos/remove", ts.handleRemoveRepos)
+	ts.echo.GET("/repos/list", ts.handleListRepos)
 	ts.echo.GET("/resolve/:did", ts.handleResolveDID)
 	ts.echo.GET("/info/:did", ts.handleInfoRepo)
 	ts.echo.GET("/stats/repo-count", ts.handleStatsRepoCount)
@@ -229,6 +232,71 @@ func (ts *TapServer) handleInfoRepo(c echo.Context) error {
 		"retries": repo.RetryCount,
 		"records": recordCount,
 	})
+}
+
+const (
+	listReposDefaultLimit = 500
+	listReposMaxLimit     = 1000
+)
+
+type ListReposEntry struct {
+	Did     string           `json:"did"`
+	Handle  string           `json:"handle"`
+	State   models.RepoState `json:"state"`
+	Rev     string           `json:"rev"`
+	Error   string           `json:"error"`
+	Retries int              `json:"retries"`
+}
+
+type ListReposResp struct {
+	Repos  []ListReposEntry `json:"repos"`
+	Cursor string           `json:"cursor,omitempty"`
+}
+
+// handleListRepos pages through all tracked repos, ordered by DID. The cursor
+// returned with a full page is the last DID on that page; it is omitted once
+// there are no more repos to return.
+func (ts *TapServer) handleListRepos(c echo.Context) error {
+	ctx := c.Request().Context()
+
+	limit := listReposDefaultLimit
+	if limitParam := c.QueryParam("limit"); limitParam != "" {
+		l, err := strconv.Atoi(limitParam)
+		if err != nil || l < 1 || l > listReposMaxLimit {
+			return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("limit must be an integer between 1 and %d", listReposMaxLimit))
+		}
+		limit = l
+	}
+
+	query := ts.db.WithContext(ctx).Order("did ASC").Limit(limit)
+	if cursor := c.QueryParam("cursor"); cursor != "" {
+		query = query.Where("did > ?", cursor)
+	}
+
+	var repos []models.Repo
+	if err := query.Find(&repos).Error; err != nil {
+		ts.logger.Error("failed to list repos", "error", err)
+		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list repos")
+	}
+
+	resp := ListReposResp{
+		Repos: make([]ListReposEntry, len(repos)),
+	}
+	for i, repo := range repos {
+		resp.Repos[i] = ListReposEntry{
+			Did:     repo.Did,
+			Handle:  repo.Handle,
+			State:   repo.State,
+			Rev:     repo.Rev,
+			Error:   repo.ErrorMsg,
+			Retries: repo.RetryCount,
+		}
+	}
+	if len(repos) == limit {
+		resp.Cursor = repos[len(repos)-1].Did
+	}
+
+	return c.JSON(http.StatusOK, resp)
 }
 
 func (ts *TapServer) handleStatsRepoCount(c echo.Context) error {
